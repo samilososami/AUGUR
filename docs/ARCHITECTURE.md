@@ -91,8 +91,9 @@ aleatorio, el modelo sobrepredecirá; por eso forman parte obligatoria del plan 
 - Si WPS está bloqueado (`ap_setup_locked`): `verdict = wait_unlock`, `candidates = []` y
   acción `wait_unlock`. El bloqueo es un estado temporal y no debe confundirse con
   `not_predictable`.
-- Todas las probabilidades de la línea base salen con `calibrated: false`; el modelo
-  entrenado y calibrado pasará a `true`.
+- Todas las probabilidades de la línea base salen con `calibrated: false`; el prototipo
+  neuronal actual también, porque su calibración es solo sintética. Se marcará `true` cuando
+  se calibre con capturas e intentos reales.
 
 ## Datos
 
@@ -110,11 +111,34 @@ aleatorio, el modelo sobrepredecirá; por eso forman parte obligatoria del plan 
   (aceptado/rechazado/NACK/bloqueo) y negativos de PIN aleatorio. Evaluación separando por
   OUI/modelo: recall@1/@5, cobertura vs. precisión de abstención, calibración (ECE).
 
+## Implementación fase 2 (prototipo actual)
+
+- **Features** (`augur/features.py`): 192 dimensiones de n-gramas de carácter hasheados
+  (SSID, BSSID, fabricante, modelo, número de modelo, device name, serial, UUID, vendor
+  extensions) + 29 flags numéricos de protocolo/estado (BSSID, WPS, M1, bloqueo,
+  config methods, banda, checksum...). Vector de observación de 221 dimensiones.
+  Cada candidato del pool se describe con 63 features: multi-hot de algoritmos, tablas
+  estáticas, peso heurístico normalizado, especificidad de prefijo, match de pista de modelo,
+  checksum, tamaño del pool, serial requerido y origen solo-estático.
+- **Modelo** (`augur/model.py`): `TwoHeadNet`, MLP compartido (221→128→64) y cabezas de marca,
+  familia/algoritmo WPS y logit de predictibilidad; ranker MLP sobre `[latente; features del
+  candidato]` con softmax sobre el pool. ~49k parámetros, checkpoint `.npz` de ~186 KB; se
+  entrena en dos etapas (encoder+cabezas y después ranker con encoder congelado).
+- **Corpus** (`augur/synthetic.py`): ejemplos reproducibles desde el catálogo con splits por
+  OUI (`train`/`val`/`test`), positivos de prefijo, positivos de tabla estática y negativos
+  fuera de catálogo. Se reportan OUIs vistas y OUIs held-out por separado.
+- **Limitaciones**: datos sintéticos con campos demasiado limpios; sin capturas reales ni
+  feedback; los PINs siguen generándose con fórmulas/checksum deterministas y la red solo
+  ordena/se abstiene. El siguiente salto (`augur-max`) es un transformer compacto propio
+  (objetivo inicial 10–30M parámetros, ajustado con curvas de escalado y entrenado en una
+  RTX 4070 Super de 12 GB) sobre el corpus completo ampliado, con la base de conocimiento
+  como memoria externa exacta y recuperación de candidatos; nunca un 0.5B para el predictor.
+
 ## Fases
 
-1. **Fase 1 (este repo)**: contrato, catálogo de fuentes, línea base determinista, CLI y
-   tests. Sin modelo entrenado todavía.
-2. **Fase 2**: corpus de entrenamiento/evaluación, encoder + dos cabezas, export ONNX/TFLite
-   y comparación contra la línea base.
-3. **Fase 3**: integración en la app (perfil + candidatos + acciones), feedback loop y
-   empaquetado offline.
+1. **Fase 1 (hecha)**: contrato, catálogo de fuentes, línea base determinista, CLI y tests.
+2. **Fase 2 (prototipo hecho)**: corpus sintético, dos cabezas neuronales en NumPy,
+   integración CLI y evaluación separada por OUI. Pendiente: ampliar fuentes, calibrar con
+   datos reales y exportar a la app.
+3. **Fase 3**: integración en la app (perfil + candidatos + acciones), feedback loop,
+   `probe_wps_m1` contra routers reales y empaquetado offline.

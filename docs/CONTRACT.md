@@ -120,8 +120,35 @@ Un objeto JSON con la observación del router. `bssid` es obligatorio; el resto 
 
 En la línea base, `probability` es la normalización del peso heurístico de cada candidato
 (evidencia de prefijo/algoritmo, modelo, fuentes de tabla...). **No es una probabilidad de
-éxito calibrada** y por eso `calibrated` es `false`. La fase neuronal recalibrará las
-probabilidades y devolverá `calibrated: true`.
+éxito calibrada** y por eso `calibrated` es `false`. El prototipo neuronal actual devuelve
+probabilidades entrenadas solo con corpus sintético; siguen marcándose `calibrated: false`
+hasta calibrarlas con capturas e intentos reales.
+
+### `reason_code` y `model`
+
+`reason_code` principales: `known_profile_match` (línea base), `model_prediction` y
+`model_low_predictability` (modelo), `no_known_profile_match`, `wps_disabled_or_absent`,
+`wps_locked`.
+
+Cuando responde la red neuronal se añade el objeto opcional:
+
+```json
+{
+  "name": "augur-tiny",
+  "version": 1,
+  "predictability": 0.999424,
+  "threshold": 0.25,
+  "brand": "UNKNOWN",
+  "brand_probability": 0.439408,
+  "family": "static_table",
+  "family_probability": 0.527127,
+  "calibrated_on_real_data": false
+}
+```
+
+La probabilidad final de cada candidato es `predictability * softmax_del_ranker`, de modo que
+la suma de los candidatos mostrados nunca supera la probabilidad de que el router tenga un
+PIN predecible según el modelo.
 
 ### `actions`
 
@@ -136,6 +163,9 @@ Cada acción es un objeto `{ "type": ..., "priority": 1, "reason": "..." }`:
 
 ### `router.profile`
 
-En fase 1 `brand`, `model_family`, `chipset`, `wps_stack` y `confidence` son `null`;
+En la línea base `brand`, `model_family`, `chipset`, `wps_stack` y `confidence` son `null`;
 `model_hints` son las pistas del catálogo 3WiFi para los algoritmos cuyo prefijo coincide.
-Las dos cabezas neuronales de la fase 2 poblarán el perfil con confianza y evidencia.
+Con el modelo neuronal se rellenan `brand` (si no es `UNKNOWN`/`OTHER`), `wps_stack` (nombre
+legible del algoritmo o `static_table`), `confidence`/`predictability`,
+`brand_probability` y `wps_stack_confidence`; `model_family` y `chipset` siguen reservados
+para etiquetas de entrenamiento más ricas.

@@ -6,28 +6,47 @@ Predictor offline de PINs WPS orientado a **entender el router** antes de propon
 perfila marca/familia/chipset, combina algoritmos conocidos y tablas de PINs por defecto, y
 se abstiene cuando no hay evidencia de que el PIN sea predecible.
 
-## Estado actual: fase 1 (esqueleto)
+## Estado actual: fase 2 (prototipo compacto entrenado)
 
 - Contrato JSON de entrada/salida con cuatro veredictos (`predicted`, `insufficient_evidence`,
-  `not_predictable`, `wait_unlock`), `max_candidates` por defecto **10** (tope duro 10) y candidatos que
-  **nunca se rellenan** para llegar al máximo.
+  `not_predictable`, `wait_unlock`), `max_candidates` por defecto **10** (tope duro 10) y
+  candidatos que **nunca se rellenan** para llegar al máximo.
 - Línea base determinista: 51 generadores de PIN (port de 3WiFi `wpspin.html`) + PIN vacío
-  modelado aparte, catálogo de prefijos OUI/modelo de 3WiFi y tablas estáticas por OUI
-  (airgeddon + Default-WPS-PINs, solo en caché local).
-- Manifiesto de fuentes con licencias en `data/sources.json`; ingesta reproducible a
-  `data/cache/` (ignorada por git).
-- CLI `python -m augur predict` y 23 tests unitarios.
-- Pendiente de siguientes fases: las **dos cabezas neuronales** (perfilado del router y
-  predicción/ranking de PIN), corpus sintético/laboratorio/feedback y empaquetado para la app.
-  La línea base devuelve `calibrated: false`: sus probabilidades son pesos heurísticos
-  normalizados, no probabilidades de éxito calibradas.
+  aparte, catálogo de prefijos OUI/modelo de 3WiFi y tablas estáticas por OUI (airgeddon +
+  Default-WPS-PINs, solo en caché local).
+- **Prototipo neuronal propio desde cero** en NumPy (`augur/model.py`, `augur/features.py`):
+  encoder de observaciones con n-gramas de carácter hasheados + flags de protocolo; cabeza de
+  marca, cabeza de familia/algoritmo WPS y logit de predictibilidad; ranker de candidatos con
+  softmax sobre el pool determinista. ~49k parámetros, checkpoint de ~186 KB.
+  Es el esqueleto que valida el pipeline, no el techo del proyecto.
+- Corpus sintético reproducible (`augur/synthetic.py`) con positivos de prefijo, positivos de
+  tablas estáticas y negativos fuera de catálogo; splits separados por OUI (vistas vs. no
+  vistas) y métricas en `data/cache/model_metrics.json`.
+- CLI `python -m augur predict` (carga `models/augur_tiny_v1.npz` por defecto; `--no-model`
+  usa solo la línea base) y **26 tests** unitarios.
+- Probabilidades del prototipo: **`calibrated: false`**; son sintéticas y todavía no están
+  calibradas con routers reales. Pendiente: ampliar corpus con las fuentes del subagente,
+  entrenar `augur-max` (transformer compacto propio, objetivo 10–30M parámetros) en GPU, y
+  hacer pruebas reales de campo (incluida la acción `probe_wps_m1`).
+
+### Métricas del prototipo (solo corpus sintético, no son rendimiento real)
+
+| split | brand acc | family acc | predictibilidad F1 | ranker top-1 | baseline top-1 |
+| --- | --- | --- | --- | --- | --- |
+| OUIs vistas (control) | 0,970 | 0,816 | 0,996 | 0,774 | 0,732 |
+| OUIs no vistas (held-out) | 0,966 | 0,793 | 0,975 | 0,797 | 0,759 |
+
+Las métricas altas de marca responden a que el generador sintético mete pistas de modelo
+demasiado limpias; sirven para comparar arquitecturas, no como promesa de campo.
 
 ## Uso rápido
 
 ```bash
 python3 scripts/fetch_sources.py
 python3 scripts/build_knowledge.py
+python3 scripts/train_model.py              # genera models/augur_tiny_v1.npz
 python3 -m augur predict -i examples/router.json
+python3 -m augur predict -i examples/router.json --no-model      # solo línea base
 python3 -m augur predict -i examples/router.json --max-candidates 5
 python3 -m unittest discover -s tests -v
 ```
@@ -41,7 +60,7 @@ python3 -m unittest discover -s tests -v
 {
   "schema_version": 1,
   "verdict": "predicted",
-  "reason_code": "known_profile_match",
+  "reason_code": "model_prediction",
   "message": "PIN predecible a partir de evidencia conocida del router.",
   "candidates": [
     {"pin": "08413147", "probability": 0.25, "checksum_valid": true,
@@ -50,6 +69,7 @@ python3 -m unittest discover -s tests -v
   "actions": [],
   "max_candidates": 10,
   "calibrated": false,
+  "model": {"name": "augur-tiny", "version": 1, "predictability": 0.999, "threshold": 0.25},
   "router": {"bssid": "...", "oui": "...", "ssid": "...", "profile": {"model_hints": ["..."]}}
 }
 ```
@@ -64,8 +84,8 @@ python3 -m unittest discover -s tests -v
 - `wait_unlock`: WPS bloqueado temporalmente (`reason_code: wps_locked`); sin candidatos y
   con acción `wait_unlock`. Está separado de `not_predictable` porque el bloqueo es un estado
   temporal, no una afirmación sobre si el PIN es predecible.
-- `calibrated`: `false` en la línea base; la red neuronal devolverá `true` cuando las
-  probabilidades estén calibradas.
+- `model`: presente cuando responde la red neuronal (perfil, predictibilidad, umbral y
+  probabilidades de marca/familia). `calibrated` sigue `false` hasta calibrar con datos reales.
 
 Detalle completo en [`docs/CONTRACT.md`](docs/CONTRACT.md) y diseño en
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).

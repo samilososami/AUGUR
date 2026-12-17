@@ -8,11 +8,27 @@ from pathlib import Path
 
 from .contract import ContractError, Observation
 from .knowledge import KnowledgeBase
+from .model import TwoHeadNet
 from .predictor import predict
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_KNOWLEDGE = REPO_ROOT / "data" / "cache" / "knowledge.json"
+DEFAULT_MODEL = REPO_ROOT / "models" / "augur_tiny_v1.npz"
 FETCH_HINT = "Ejecuta: python3 scripts/fetch_sources.py && python3 scripts/build_knowledge.py"
+
+
+def _load_model(args: argparse.Namespace) -> tuple[TwoHeadNet | None, str | None]:
+    if args.no_model:
+        return None, None
+    model_path = Path(args.model) if args.model else DEFAULT_MODEL
+    if not model_path.is_file():
+        if args.model:
+            return None, f"no existe el modelo: {model_path}"
+        return None, None
+    try:
+        return TwoHeadNet.load(model_path), None
+    except (OSError, ValueError, KeyError) as exc:
+        return None, f"no se pudo cargar el modelo {model_path}: {exc}"
 
 
 def _cmd_predict(args: argparse.Namespace) -> int:
@@ -25,11 +41,15 @@ def _cmd_predict(args: argparse.Namespace) -> int:
         print(f"error: falta la cache de conocimiento: {knowledge_path}.", file=sys.stderr)
         print(FETCH_HINT, file=sys.stderr)
         return 2
+    model, model_error = _load_model(args)
+    if model_error:
+        print(f"error: {model_error}", file=sys.stderr)
+        return 2
     try:
         raw = json.loads(input_path.read_text(encoding="utf-8"))
         observation = Observation.from_dict(raw)
         kb = KnowledgeBase.load(knowledge_path)
-        result = predict(observation, kb, args.max_candidates)
+        result = predict(observation, kb, args.max_candidates, model=model)
     except json.JSONDecodeError as exc:
         print(f"error: JSON de entrada inválido: {exc}", file=sys.stderr)
         return 2
@@ -48,6 +68,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--knowledge", help=f"knowledge cache (default: {DEFAULT_KNOWLEDGE})")
     p.add_argument("--max-candidates", type=int, default=None,
                    help="candidate cap, default 10, hard ceiling 10")
+    model_group = p.add_mutually_exclusive_group()
+    model_group.add_argument(
+        "--model", help=f"model checkpoint (.npz; default: {DEFAULT_MODEL} if it exists)",
+    )
+    model_group.add_argument(
+        "--no-model", action="store_true", help="use deterministic baseline only",
+    )
     p.set_defaults(func=_cmd_predict)
     return parser
 

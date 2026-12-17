@@ -65,5 +65,12 @@ class KnowledgeBase:
     def lookup_static(self, oui: str) -> dict[str, list[str]]:
         return self._static_pins.get(oui.upper(), {})
 
+    def prefix_mappings(self) -> list[PrefixMapping]:
+        return list(self._prefixes)
+
+    def static_table(self) -> dict[str, dict[str, list[str]]]:
+        return {oui: {pin: list(sources) for pin, sources in pins.items()}
+                for oui, pins in self._static_pins.items()}
+
     def model_hints(self, algo_id: str) -> list[str]:
         return list(self._algo_models.get(algo_id, []))

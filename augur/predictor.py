@@ -1,10 +1,9 @@
-"""Deterministic baseline predictor.
+"""Baseline predictor and neural-model integration.
 
-This phase-1 implementation only combines the curated catalog, static tables
-and known formulas. The neural router-profile and PIN-ranking heads will plug
-into the same input/output contract. Baseline probabilities are normalized
-heuristic weights, not calibrated success probabilities: the output sets
-``calibrated: false`` until the trained model replaces them.
+Without a model this module is the deterministic phase-1 baseline (catalog,
+static tables and known formulas). With a trained TwoHeadNet it asks the model
+for router profile/predictability and candidate ranking while keeping the same
+JSON contract. ``calibrated`` stays false until real-device calibration exists.
 """
 from __future__ import annotations
 
@@ -96,6 +95,123 @@ def _router_section(obs: Observation, matches: list[PrefixMapping], kb: Knowledg
     }
 
 
+def collect_candidate_pool(
+    observation: Observation,
+    kb: KnowledgeBase,
+    matches: list[PrefixMapping] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Generate every baseline candidate for an observation.
+
+    Returns a mapping pin -> internal entry with weight, origins and evidence.
+    Output formatting (caps, probability normalization) happens in predict().
+    """
+    if matches is None:
+        matches = kb.match_prefix(observation.bssid)
+    serial = _first_nonempty(
+        observation.m1.serial_number if observation.m1 else None,
+        observation.wps.serial_number if observation.wps else None,
+    )
+    model_values = _model_values(observation)
+    mac_int = normalize_mac(observation.bssid)
+    candidates: dict[str, dict[str, Any]] = {}
+
+    def add_candidate(
+        pin: str,
+        weight: float,
+        *,
+        algorithm_id: str | None = None,
+        table_id: str | None = None,
+        evidence: str | None = None,
+        prefix_len: int = 0,
+        model_match: bool = False,
+    ) -> None:
+        if not pin or len(pin) != 8 or not pin.isdigit():
+            return
+        valid = is_valid_pin(pin)
+        if not valid:
+            weight *= 0.25
+        entry = candidates.setdefault(pin, {
+            "weight": 0.0,
+            "algorithms": [],
+            "tables": [],
+            "evidence": [],
+            "prefix_len": 0,
+            "model_match": False,
+        })
+        entry["weight"] += weight
+        entry["prefix_len"] = max(int(entry["prefix_len"]), int(prefix_len))
+        entry["model_match"] = bool(entry["model_match"] or model_match)
+        if algorithm_id:
+            _add_unique(entry["algorithms"], algorithm_id)
+        if table_id:
+            _add_unique(entry["tables"], table_id)
+        if evidence:
+            _add_unique(entry["evidence"], evidence)
+        if not valid:
+            _add_unique(entry["evidence"], "checksum WPS inválido en el dato de origen")
+
+    seen_algorithms: set[str] = set()
+    for match in matches:
+        if match.algo in seen_algorithms:
+            continue
+        seen_algorithms.add(match.algo)
+        algo = ALGORITHMS.get(match.algo)
+        if algo is None or algo.kind == "null":
+            continue
+        pin = generate_pin(match.algo, mac_int, serial)
+        if not pin:
+            continue
+        hints = kb.model_hints(match.algo)
+        # Prefix-matched generator is stronger evidence than a bare OUI static
+        # table entry, which can list defaults for several models sharing OUI.
+        weight = 6.0 + (0.5 if len(match.prefix) >= 10 else 0.0)
+        matched_model = _matches_model_hint(model_values, hints)
+        evidence = [f"prefijo {match.prefix} -> {algo.name} (catálogo 3WiFi)"]
+        if matched_model:
+            weight += 2.0
+            evidence.append("el modelo declarado encaja con las pistas del catálogo para este algoritmo")
+        add_candidate(
+            pin, weight, algorithm_id=match.algo, evidence=evidence[0],
+            prefix_len=len(match.prefix), model_match=matched_model,
+        )
+        for line in evidence[1:]:
+            if pin in candidates:
+                _add_unique(candidates[pin]["evidence"], line)
+
+    for pin, sources in kb.lookup_static(observation.oui).items():
+        if not sources:
+            continue
+        weight = float(len(sources))
+        add_candidate(
+            pin, weight, table_id=None,
+            evidence=f"OUI {observation.oui} en tabla(s) estática(s): {', '.join(sources)}",
+        )
+        if pin in candidates:
+            for source in sources:
+                _add_unique(candidates[pin]["tables"], source)
+    return candidates
+
+
+def _actions_without_pool(observation: Observation) -> list[dict[str, Any]]:
+    if observation.m1 is None:
+        return [{
+            "type": "probe_wps_m1",
+            "priority": 1,
+            "reason": (
+                "Faltan datos de identidad; una sonda M1 puede revelar modelo, "
+                "serial y vendor extension para desambiguar el perfil."
+            ),
+        }]
+    return [{
+        "type": "pixie_m1_m3",
+        "priority": 1,
+        "reason": (
+            "Sin candidato determinista; comprobar offline si el PRNG del AP "
+            "es vulnerable a Pixie Dust antes de descartar el objetivo."
+        ),
+    }]
+
+
 def _base_output(
     router: dict[str, Any],
     cap: int,
@@ -118,10 +234,44 @@ def _base_output(
     }
 
 
+def _apply_model_profile(router: dict[str, Any], model_result: dict[str, Any]) -> dict[str, Any]:
+    profile = router["profile"]
+    brand = model_result.get("brand")
+    family = model_result.get("family")
+    profile["brand"] = brand if brand not in (None, "", "UNKNOWN", "OTHER") else None
+    if family in ("none", "UNKNOWN", "OTHER", None):
+        profile["wps_stack"] = None
+    elif family in ALGORITHMS:
+        profile["wps_stack"] = ALGORITHMS[family].name
+    else:
+        profile["wps_stack"] = family
+    profile["confidence"] = round(float(model_result["predictability"]), 4)
+    profile["predictability"] = round(float(model_result["predictability"]), 6)
+    profile["brand_probability"] = round(float(model_result.get("brand_probability", 0.0)), 6)
+    profile["wps_stack_confidence"] = round(float(model_result.get("family_probability", 0.0)), 6)
+    return router
+
+
+def _model_info(model_result: dict[str, Any], model: Any) -> dict[str, Any]:
+    meta = getattr(model, "meta", {}) or {}
+    return {
+        "name": meta.get("name", "augur-tiny"),
+        "version": meta.get("version", 1),
+        "predictability": round(float(model_result["predictability"]), 6),
+        "threshold": round(float(getattr(model, "predictability_threshold", 0.5)), 4),
+        "brand": model_result.get("brand"),
+        "brand_probability": round(float(model_result.get("brand_probability", 0.0)), 6),
+        "family": model_result.get("family"),
+        "family_probability": round(float(model_result.get("family_probability", 0.0)), 6),
+        "calibrated_on_real_data": False,
+    }
+
+
 def predict(
     observation: Observation,
     kb: KnowledgeBase,
     max_candidates: int | None = None,
+    model: Any | None = None,
 ) -> dict[str, Any]:
     cap = resolve_max_candidates(max_candidates)
     matches = kb.match_prefix(observation.bssid)
@@ -145,107 +295,26 @@ def predict(
             }],
         )
 
-    serial = _first_nonempty(
-        observation.m1.serial_number if observation.m1 else None,
-        observation.wps.serial_number if observation.wps else None,
-    )
-    model_values = _model_values(observation)
-    mac_int = normalize_mac(observation.bssid)
-
-    candidates: dict[str, dict[str, Any]] = {}
-
-    def add_candidate(
-        pin: str,
-        weight: float,
-        *,
-        algorithm_id: str | None = None,
-        table_id: str | None = None,
-        evidence: str | None = None,
-    ) -> None:
-        if not pin or len(pin) != 8 or not pin.isdigit():
-            return
-        valid = is_valid_pin(pin)
-        if not valid:
-            weight *= 0.25
-        entry = candidates.setdefault(pin, {
-            "weight": 0.0,
-            "algorithms": [],
-            "tables": [],
-            "evidence": [],
-        })
-        entry["weight"] += weight
-        if algorithm_id:
-            _add_unique(entry["algorithms"], algorithm_id)
-        if table_id:
-            _add_unique(entry["tables"], table_id)
-        if evidence:
-            _add_unique(entry["evidence"], evidence)
-        if not valid:
-            _add_unique(entry["evidence"], "checksum WPS inválido en el dato de origen")
-
-    seen_algorithms: set[str] = set()
-    for match in matches:
-        if match.algo in seen_algorithms:
-            continue
-        seen_algorithms.add(match.algo)
-        algo = ALGORITHMS.get(match.algo)
-        if algo is None or algo.kind == "null":
-            continue
-        pin = generate_pin(match.algo, mac_int, serial)
-        if not pin:
-            continue
-        hints = kb.model_hints(match.algo)
-        # A prefix-matched generator is much stronger evidence than a bare
-        # OUI entry in a static table, which may list defaults for several
-        # models sharing the same OUI.
-        weight = 6.0 + (0.5 if len(match.prefix) >= 10 else 0.0)
-        evidence = [f"prefijo {match.prefix} -> {algo.name} (catálogo 3WiFi)"]
-        if _matches_model_hint(model_values, hints):
-            weight += 2.0
-            evidence.append("el modelo declarado encaja con las pistas del catálogo para este algoritmo")
-        add_candidate(pin, weight, algorithm_id=match.algo, evidence=evidence[0])
-        for line in evidence[1:]:
-            if pin in candidates:
-                _add_unique(candidates[pin]["evidence"], line)
-
-    static_pins = kb.lookup_static(observation.oui)
-    for pin, sources in static_pins.items():
-        if not sources:
-            continue
-        weight = float(len(sources))
-        add_candidate(
-            pin, weight, table_id=None,
-            evidence=f"OUI {observation.oui} en tabla(s) estática(s): {', '.join(sources)}",
-        )
-        # keep table ids for provenance, independently of the weight
-        if pin in candidates:
-            for source in sources:
-                _add_unique(candidates[pin]["tables"], source)
+    candidates = collect_candidate_pool(observation, kb, matches)
 
     if not candidates:
-        actions: list[dict[str, Any]] = []
-        if observation.m1 is None:
-            actions.append({
-                "type": "probe_wps_m1",
-                "priority": 1,
-                "reason": (
-                    "Faltan datos de identidad; una sonda M1 puede revelar modelo, "
-                    "serial y vendor extension para desambiguar el perfil."
-                ),
-            })
-        else:
-            actions.append({
-                "type": "pixie_m1_m3",
-                "priority": 1,
-                "reason": (
-                    "Sin candidato determinista; comprobar offline si el PRNG del AP "
-                    "es vulnerable a Pixie Dust antes de descartar el objetivo."
-                ),
-            })
-        return _base_output(
+        output = _base_output(
             router, cap, "insufficient_evidence",
-            "no_known_profile_match", MSG_INSUFFICIENT, [], actions,
+            "no_known_profile_match", MSG_INSUFFICIENT, [],
+            _actions_without_pool(observation),
         )
+        if model is not None:
+            model_result = model.score(observation, {})
+            output["router"] = _apply_model_profile(router, model_result)
+            output["model"] = _model_info(model_result, model)
+        return output
+
+    if model is not None:
+        model_result = model.score(observation, candidates)
+        output = _predict_with_model(
+            observation, router, candidates, cap, model, model_result,
+        )
+        return output
 
     ranked = sorted(candidates.items(), key=lambda item: (-item[1]["weight"], item[0]))
     kept = ranked[:cap]
@@ -265,3 +334,42 @@ def predict(
         router, cap, "predicted", "known_profile_match",
         MSG_PREDICTED, out_candidates, [],
     )
+
+
+def _predict_with_model(
+    observation: Observation,
+    router: dict[str, Any],
+    candidates: dict[str, dict[str, Any]],
+    cap: int,
+    model: Any,
+    model_result: dict[str, Any],
+) -> dict[str, Any]:
+    model_router = _apply_model_profile(router, model_result)
+    predictability = float(model_result["predictability"])
+    threshold = float(getattr(model, "predictability_threshold", 0.5))
+    if predictability < threshold:
+        output = _base_output(
+            model_router, cap, "insufficient_evidence",
+            "model_low_predictability", MSG_INSUFFICIENT, [],
+            _actions_without_pool(observation),
+        )
+        output["model"] = _model_info(model_result, model)
+        return output
+
+    out_candidates: list[dict[str, Any]] = []
+    for pin, probability in model_result["ranked"][:cap]:
+        entry = candidates[pin]
+        out_candidates.append({
+            "pin": pin,
+            "probability": round(float(probability), 6),
+            "checksum_valid": is_valid_pin(pin),
+            "algorithms": entry["algorithms"],
+            "tables": entry["tables"],
+            "evidence": entry["evidence"],
+        })
+    output = _base_output(
+        model_router, cap, "predicted", "model_prediction",
+        MSG_PREDICTED, out_candidates, [],
+    )
+    output["model"] = _model_info(model_result, model)
+    return output
