@@ -95,11 +95,76 @@ def merge_static(
             sources.append(source_id)
 
 
+def parse_openwrt_csv(text: str) -> list[dict[str, str]]:
+    fields = (
+        "name", "brand", "model", "version", "device_type", "openwrt_release",
+        "openwrt_target", "soc", "wlan_hardware", "wifi", "ram_mb", "flash_mb",
+        "available_year",
+    )
+    devices: list[dict[str, str]] = []
+    for row in csv.DictReader(text.splitlines()):
+        cleaned = {field: (row.get(field) or "").strip() for field in fields}
+        if cleaned["brand"] or cleaned["model"]:
+            devices.append(cleaned)
+    return devices
+
+
+def parse_drumworks_csv(text: str) -> list[dict[str, str]]:
+    fields = (
+        "brand", "model", "category", "default_gateway_ip", "default_username",
+        "default_password", "credential_type", "confidence", "last_verified",
+        "source_url",
+    )
+    routers: list[dict[str, str]] = []
+    for row in csv.DictReader(text.splitlines()):
+        cleaned = {field: (row.get(field) or "").strip() for field in fields}
+        if cleaned["brand"] or cleaned["model"]:
+            routers.append(cleaned)
+    return routers
+
+
+def parse_broadcom_affected_md(text: str) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    in_table = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("| Vendor | Product"):
+            in_table = True
+            continue
+        if not in_table:
+            continue
+        if not stripped.startswith("|"):
+            break
+        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+        if len(cells) < 5:
+            continue
+        if set(cells[0]) <= set("-: "):
+            continue  # separator row
+        rows.append({
+            "vendor": cells[0],
+            "product": cells[1],
+            "versions": cells[2],
+            "confirmed": cells[3],
+            "isps": cells[4].replace("<br>", "; "),
+        })
+    return rows
+
+
 def main() -> int:
     wpspin_html = RAW_ROOT / "3wifi-wpspin" / "wpspin.html"
     airgeddon_db = RAW_ROOT / "airgeddon-known-pins" / "known_pins.db"
     default_csv = RAW_ROOT / "default-wps-pins" / "pins.csv"
-    missing = [str(p) for p in (wpspin_html, airgeddon_db, default_csv) if not p.is_file()]
+    wipwn_csv = RAW_ROOT / "wipwn-pins" / "pins.csv"
+    openwrt_csv = RAW_ROOT / "openwrt-device-data" / "openwrt-devices-2026-12-07.csv"
+    drumworks_csv = RAW_ROOT / "drumworks-router-default-passwords" / "routers.csv"
+    broadcom_readme = RAW_ROOT / "broadcom-wps-fingerprint" / "README.md"
+    missing = [
+        str(p) for p in (
+            wpspin_html, airgeddon_db, default_csv, wipwn_csv,
+            openwrt_csv, drumworks_csv, broadcom_readme,
+        )
+        if not p.is_file()
+    ]
     if missing:
         print("Faltan fuentes en caché:", ", ".join(missing), file=sys.stderr)
         print("Ejecuta antes: python3 scripts/fetch_sources.py", file=sys.stderr)
@@ -114,16 +179,25 @@ def main() -> int:
     default_text = default_csv.read_text(encoding="utf-8", errors="ignore")
     default_entries = parse_default_pins_csv(default_text)
     default_total_rows = sum(1 for row in csv.reader(default_text.splitlines()) if any(cell.strip() for cell in row))
+    wipwn_text = wipwn_csv.read_text(encoding="utf-8", errors="ignore")
+    wipwn_entries = parse_default_pins_csv(wipwn_text)
+    wipwn_total_rows = sum(1 for row in csv.reader(wipwn_text.splitlines()) if any(cell.strip() for cell in row))
+    openwrt_devices = parse_openwrt_csv(openwrt_csv.read_text(encoding="utf-8", errors="ignore"))
+    drumworks_routers = parse_drumworks_csv(drumworks_csv.read_text(encoding="utf-8", errors="ignore"))
+    broadcom_affected = parse_broadcom_affected_md(
+        broadcom_readme.read_text(encoding="utf-8", errors="ignore")
+    )
 
     static: dict[str, dict[str, list[str]]] = {}
     merge_static(static, airgeddon_entries, "airgeddon")
     merge_static(static, default_entries, "default-wps-pins")
+    merge_static(static, wipwn_entries, "wipwn")
     for pins in static.values():
         for sources in pins.values():
             sources.sort()
 
     invalid_checksum = sum(
-        1 for entries in (airgeddon_entries, default_entries) for _, pin in entries
+        1 for entries in (airgeddon_entries, default_entries, wipwn_entries) for _, pin in entries
         if not is_valid_pin(pin)
     )
 
@@ -141,13 +215,22 @@ def main() -> int:
             "default_wps_pins_total_rows": default_total_rows,
             "default_wps_pins_valid_rows": len(default_entries),
             "default_wps_pins_ouis": len({oui for oui, _ in default_entries}),
+            "wipwn_total_rows": wipwn_total_rows,
+            "wipwn_valid_rows": len(wipwn_entries),
+            "wipwn_ouis": len({oui for oui, _ in wipwn_entries}),
             "merged_static_ouis": len(static),
             "merged_static_pin_entries": sum(len(pins) for pins in static.values()),
             "static_invalid_checksum_rows": invalid_checksum,
+            "openwrt_devices": len(openwrt_devices),
+            "drumworks_routers": len(drumworks_routers),
+            "broadcom_affected_rows": len(broadcom_affected),
         },
         "prefix_algos": prefixes,
         "algo_models": models,
         "static_pins": static,
+        "openwrt_devices": openwrt_devices,
+        "default_credentials": drumworks_routers,
+        "broadcom_affected": broadcom_affected,
     }
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     tmp = OUT_PATH.with_suffix(".json.tmp")

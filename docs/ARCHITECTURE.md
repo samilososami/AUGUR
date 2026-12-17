@@ -101,11 +101,15 @@ aleatorio, el modelo sobrepredecirá; por eso forman parte obligatoria del plan 
   con `raw_files` se descargan a `data/cache/raw/` (ignorada por git); las GPL no se
   redistribuyen en el repo.
 - **Ingesta**: `scripts/build_knowledge.py` parsea 3WiFi `wpspin.html` (512 prefijos únicos),
-  `known_pins.db` de airgeddon y `pins.csv` de Default-WPS-PINs. El resultado métrico se
-  imprime en cada build.
+  `known_pins.db` de airgeddon, `pins.csv` de Default-WPS-PINs y `pins.csv` de wipwn (1.577
+  OUIs y 7.285 pares PIN/OUI tras cruzar y deduplicar). También ingiere 315 dispositivos
+  OpenWrt, 637 routers con credenciales por defecto y 262 filas de dispositivos afectados
+  por la firma Broadcom WPS. El resultado métrico se imprime en cada build.
 - **Pendiente de ingesta**: `kcdtv/WPSPIN` (tabla shell), `dlink_seq.php` (secuencia D-Link
-  de 5000 PINs) y bases comunitarias externas como 3WiFi online (requiere revisar términos y
-  permiso; no se scrapea a ciegas).
+  de 5000 PINs), tabla completa de OpenWrt TOH (el `toh.json` del wiki bloquea curl con
+  Anubis; hay snapshot de 315 filas), parser de `vulnwsc.txt` (164 modelos Pixie, sin
+  licencia) y bases comunitarias externas como 3WiFi online (requiere revisar términos y
+  permiso; no se scrapea a ciegas). El manifiesto `data/sources.json` ya cataloga 27 fuentes.
 - **Fases siguientes de datos**: pares sintéticos generados desde fórmulas y perfiles,
   capturas propias/autorizadas en laboratorio, feedback de intentos reales de la app
   (aceptado/rechazado/NACK/bloqueo) y negativos de PIN aleatorio. Evaluación separando por

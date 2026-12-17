@@ -13,7 +13,9 @@ se abstiene cuando no hay evidencia de que el PIN sea predecible.
   candidatos que **nunca se rellenan** para llegar al máximo.
 - Línea base determinista: 51 generadores de PIN (port de 3WiFi `wpspin.html`) + PIN vacío
   aparte, catálogo de prefijos OUI/modelo de 3WiFi y tablas estáticas por OUI (airgeddon +
-  Default-WPS-PINs, solo en caché local).
+  Default-WPS-PINs + wipwn; **1.577 OUIs y 7.285 pares PIN/OUI** en caché local). El corpus
+  incluye además 315 dispositivos OpenWrt, 637 routers con credenciales por defecto y 262
+  dispositivos afectados por la firma Broadcom WPS.
 - **Prototipo neuronal propio desde cero** en NumPy (`augur/model.py`, `augur/features.py`):
   encoder de observaciones con n-gramas de carácter hasheados + flags de protocolo; cabeza de
   marca, cabeza de familia/algoritmo WPS y logit de predictibilidad; ranker de candidatos con
@@ -92,8 +94,9 @@ Detalle completo en [`docs/CONTRACT.md`](docs/CONTRACT.md) y diseño en
 
 ## Datos y licencias
 
-Las fórmulas y el catálogo de prefijos proceden de `binarymaster/3WiFi` (Apache-2.0). Las
-tablas de airgeddon, Default-WPS-PINs y kcdtv/WPSPIN son GPL-3.0 y se descargan únicamente a
-caché local: **no se redistribuyen en el repositorio**. Antes de empaquetar un knowledge pack
-para distribuirlo hay que revisar las obligaciones de cada licencia. Ver
-[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+Las fórmulas y el catálogo de prefijos proceden de `binarymaster/3WiFi` (Apache-2.0); wipwn,
+broadcom-wps y Hidaro/wpspin son MIT; OpenWrt device data es CC-BY-SA-4.0 y Drumworks
+CC-BY-4.0. Las tablas de airgeddon, Default-WPS-PINs y kcdtv/WPSPIN son GPL-3.0 y se
+descargan únicamente a caché local: **no se redistribuyen en el repositorio**. Antes de
+empaquetar un knowledge pack para distribuirlo hay que revisar las obligaciones de cada
+licencia. Ver [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

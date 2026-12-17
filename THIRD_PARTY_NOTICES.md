@@ -43,6 +43,28 @@ advisory de SEC Consult sobre EasyBox y el hilo de wifi-libre sobre Livebox se c
 `data/sources.json` como referencias de investigación/algoritmos; no se copia código ni
 datos de ellos en este repositorio.
 
+## Fuentes añadidas en la ampliación del corpus (2026-12-17)
+
+- **anbuinfosec/wipwn** (`assets/pins.csv`) — MIT. 7.227 filas PIN/OUI; se ingiere el CSV
+  como tabla estática, no se ejecuta `main.py` (ofuscado upstream). Atribución del aviso de
+  copyright en `data/cache/raw/wipwn-pins/`.
+- **qkaiser/broadcom-wps** — MIT. Se descargan `README.md`, `broadcom_fingerprint.py` y
+  `broadcom_wps_monitor.yar` a caché local; se parsea la tabla de 262 dispositivos afectados.
+- **deeddy/openwrt-device-data** — CC-BY-SA-4.0, snapshot de 315 dispositivos. Atribución
+  requerida por la licencia para cualquier distribución derivada.
+- **Drumworks/router-default-passwords** — CC-BY-4.0, 637 routers. Atribución requerida para
+  cualquier distribución derivada.
+- **Hidaro/wpspin** — MIT, copia de referencia del generador wpspin original para
+  cross-check de vectores; no se ejecuta en el pipeline.
+
+## Referencias no incluidas (ampliación)
+
+`LowSkillDeveloper/WIFI-Frankenstein` (GPL-3.0), `Wi-Fi Alliance` WPS 2.0 Best Practices,
+Bongard (hack.lu 2014), `Exposed by Default` (AsiaCCS 2024 / IoTJ 2025),
+`kimocoder/OneShot` (`vulnwsc.txt`, sin licencia SPDX detectada) e IEEE OUI MA-L (términos
+por verificar) se citan en `data/sources.json` como referencias; no se copian datos al
+repositorio.
+
 ## Licencia del código propio de AUGUR
 
 Pendiente de decisión antes de publicar contenido en el repositorio.
