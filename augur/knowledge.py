@@ -125,8 +125,6 @@ class KnowledgeBase:
     ) -> list[dict[str, Any]]:
         """Match router identifiers (SSID, model, M1 fields, hints) against default admin credentials."""
         texts = [t for t in (identifiers or []) if isinstance(t, str) and t.strip()]
-        if brand_hint:
-            texts.append(brand_hint)
         if not texts:
             return []
         compact_ids = [re.sub(r"[^a-z0-9]+", "", t.casefold()) for t in texts]

@@ -105,6 +105,28 @@ python3 -m unittest discover -s tests -v
 `fetch_sources.py` descarga las fuentes a `data/cache/raw/` y `build_knowledge.py` genera
 `data/cache/knowledge.json`. Nada de `data/cache/` se versiona.
 
+## Evaluación offline y scan real
+
+- `python3 scripts/eval_battery.py`: batería reproducible de **100 casos held-out** (splits
+  por OUI `test`): 35 positivos de prefijo, 25 de tabla estática, 20 negativos fuera de
+  catálogo (15 + 5 con M1), 5 negativos de catálogo, 10 WPS bloqueados y 5 con WPS
+  desactivado. Evalúa línea base, tiny y `augur-max`; guarda resultados en
+  `data/cache/battery_results.json`.
+- `python3 scripts/scan_eval.py --scan data/cache/iw_scan.txt`: parsea un volcado real de
+  `iw dev <iface> scan` (BSSID, SSID, frecuencia, señal, seguridad y campos de identidad WPS
+  decodificados por iw) y muestra qué respondería AUGUR para cada AP sin tocar ningún router.
+
+Resultados de la batería (seed 20261217): baseline y tiny 100/100 veredictos correctos y
+top-1 0,65 en los 60 positivos; `augur-max` 98/100 (se abstiene en 2 de 60 positivos) y top-1
+0,633, con 0 falsos positivos en los 25 negativos en los tres modelos. El primer `iw scan`
+real de la red local vio 19 APs (11 con WPS: fabricantes ZTE, Ralink y ARLT); ninguno
+coincide con el catálogo de prefijos/tablas. Los 8 APs sin IE WPS salen `not_predictable`
+(`wps_disabled_or_absent`); los 11 con WPS salen `insufficient_evidence`
+(`no_known_profile_match`) y proponen `probe_wps_m1`, sin candidatos inventados. Solo 2 APs
+(Livebox de Orange) tienen `management_defaults` por coincidencia de SSID/dispositivo. El
+scan real también confirma que las cabezas de marca/familia de `augur-max` aún no son fiables
+fuera del corpus sintético y no deben usarse como identificación de campo sin calibración.
+
 ## Contrato de salida (resumen)
 
 ```json

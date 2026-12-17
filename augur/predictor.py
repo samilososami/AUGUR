@@ -66,7 +66,6 @@ def _add_unique(items: list[str], value: str) -> None:
 def _credential_identifiers(
     observation: Observation,
     router: dict[str, Any] | None = None,
-    brand: str | None = None,
 ) -> list[str]:
     values: list[str] = []
 
@@ -85,8 +84,6 @@ def _credential_identifiers(
     if router:
         for hint in router.get("profile", {}).get("model_hints", []):
             add(hint)
-    if brand:
-        add(brand)
     return values
 
 
@@ -96,7 +93,7 @@ def _attach_management_defaults(
     kb: KnowledgeBase,
     brand: str | None = None,
 ) -> dict[str, Any]:
-    identifiers = _credential_identifiers(observation, router, brand)
+    identifiers = _credential_identifiers(observation, router)
     router["management_defaults"] = kb.lookup_default_credentials(
         identifiers, brand_hint=brand,
     )

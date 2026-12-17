@@ -175,6 +175,25 @@ class PredictorTests(unittest.TestCase):
         )
         self.assertEqual(unrelated["router"]["management_defaults"], [])
 
+    def test_brand_hint_alone_does_not_match_model_from_other_brand(self):
+        kb = KnowledgeBase({
+            "schema_version": 1,
+            "prefix_algos": [],
+            "algo_models": {},
+            "static_pins": {},
+            "default_credentials": [{
+                "brand": "Telenor",
+                "model": "Zyxel P8702N",
+                "default_username": "",
+                "default_password": "",
+                "credential_type": "label-unique",
+            }],
+        })
+        self.assertEqual(
+            kb.lookup_default_credentials(["DIGIFIBRA-X22U", "ZXHN GateWay"], brand_hint="ZyXEL"),
+            [],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
