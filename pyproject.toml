@@ -4,3 +4,6 @@ version = "0.1.0"
 description = "Offline WPS PIN predictor and router-profile research prototype"
 requires-python = ">=3.11"
 dependencies = ["numpy>=1.26"]
+
+[project.optional-dependencies]
+max = ["torch>=2.2"]

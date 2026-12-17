@@ -4,8 +4,11 @@ from scripts.build_knowledge import (
     parse_3wifi_html,
     parse_airgeddon,
     parse_broadcom_affected_md,
+    parse_broadcom_indicators,
     parse_default_pins_csv,
+    parse_dlink_sequence,
     parse_drumworks_csv,
+    parse_kcdtv_wpspin,
     parse_openwrt_csv,
 )
 
@@ -81,6 +84,42 @@ class BuildKnowledgeTests(unittest.TestCase):
             "confirmed": "Y",
             "isps": "ISP A; ISP B",
         }])
+
+    def test_parse_kcdtv_wpspin_ignores_unsupported_and_default_branch(self):
+        text = (
+            "case $CHECKBSSID in\n"
+            "001915 )\nPIN=12345670\nCHECKSUM\n"
+            'FABRICANTE="TECOM Co., Ltd."\nDEFAULTSSID="WLAN_XXXX"\n'
+            'MODEL="AW4062"\nACTIVATED=1\n;;\n'
+            "C03F0E | A021B7 ) # unsupported\nPIN=99999999\n"
+            'FABRICANTE="Netgear"\nUNKNOWN=2\n;;\n'
+            "*)\nPIN=12345670\n"
+            'FABRICANTE="BEWAN"\nACTIVATED=1\n;;\n'
+            "esac\n"
+        )
+        entries, devices = parse_kcdtv_wpspin(text)
+        self.assertEqual(entries, [("001915", "12345670")])
+        self.assertEqual(len(devices), 1)
+        self.assertEqual(devices[0]["brand"], "TECOM Co., Ltd.")
+        self.assertEqual(devices[0]["model"], "AW4062")
+        self.assertEqual(devices[0]["static_pins"], ["12345670"])
+
+    def test_parse_dlink_sequence_zero_pads_values(self):
+        text = "<?php\n$dlink_seq5k = array(17409483, 7636158, 42322160);\n"
+        self.assertEqual(
+            parse_dlink_sequence(text),
+            ["17409483", "07636158", "42322160"],
+        )
+
+    def test_parse_broadcom_indicators(self):
+        text = (
+            'BROADCOM_IE_PREFIX = bytes.fromhex("00101802")\n'
+            'FIXED_WPS_UUID = bytes.fromhex("000102030405060708090a0b0c0d0ebb")\n'
+        )
+        indicators = parse_broadcom_indicators(text)
+        self.assertEqual(indicators["control_ie_prefix"], "00101802")
+        self.assertEqual(indicators["fixed_wps_uuid"], "000102030405060708090A0B0C0D0EBB")
+        self.assertIn("BroadcomAP", indicators["identity_defaults"]["device_name"])
 
 
 if __name__ == "__main__":

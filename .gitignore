@@ -3,3 +3,6 @@ __pycache__/
 .venv/
 data/cache/
 .pytest_cache/
+
+# Checkpoint grande; distribuir por release o en local
+models/*.pt

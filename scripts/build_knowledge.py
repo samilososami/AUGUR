@@ -2,7 +2,9 @@
 """Compile downloaded sources into data/cache/knowledge.json.
 
 Ingests the 3WiFi WPSPIN page (prefix -> algorithm catalog and model hints),
-airgeddon's known_pins.db and Default-WPS-PINs pins.csv (OUI -> static PINs).
+airgeddon/Default-WPS-PINs/wipwn/kcdtv tables (OUI/prefix -> static PINs),
+the 5.000-entry D-Link sequence, OpenWrt/Drumworks/kcdtv/Broadcom device
+catalogs, default management credentials and Broadcom WPS fingerprint markers.
 The generated file stays in the git-ignored cache; see data/sources.json.
 """
 from __future__ import annotations
@@ -13,6 +15,7 @@ import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -150,6 +153,66 @@ def parse_broadcom_affected_md(text: str) -> list[dict[str, str]]:
     return rows
 
 
+def parse_kcdtv_wpspin(text: str) -> tuple[list[tuple[str, str]], list[dict[str, object]]]:
+    """Extract OUI-prefix -> literal default PINs and device metadata from kcdtv's case table."""
+    start = text.find("case $CHECKBSSID in")
+    end = text.find("\nesac", start)
+    if start < 0 or end < 0:
+        return [], []
+    body = text[start:end]
+    entries: list[tuple[str, str]] = []
+    devices: list[dict[str, object]] = []
+    for chunk in re.split(r"(?m)^\s*;;.*$", body):
+        pattern = re.search(r"(?m)^\s*((?:[0-9A-F]{6}\s*\|\s*)*[0-9A-F]{6})\s*\)", chunk)
+        if not pattern:
+            continue
+        prefixes = [p.strip() for p in pattern.group(1).split("|")]
+        if re.search(r"UNKNOWN=2\b", chunk):
+            continue  # upstream marks these as unsupported
+        literal_pins = re.findall(r"(?m)^\s*PIN\d*=(\d{8})\b", chunk)
+        unique_pins = list(dict.fromkeys(literal_pins))
+        for prefix in prefixes:
+            for pin in unique_pins:
+                entries.append((prefix, pin))
+        brand = re.findall(r'FABRICANTE="([^"]*)"', chunk)
+        model = re.findall(r'MODEL="([^"]*)"', chunk)
+        ssid = re.findall(r'DEFAULTSSID="([^"]*)"', chunk)
+        devices.append({
+            "prefixes": prefixes,
+            "brand": " | ".join(dict.fromkeys(brand)),
+            "model": " | ".join(dict.fromkeys(model)),
+            "default_ssid": " | ".join(dict.fromkeys(ssid)),
+            "static_pins": unique_pins,
+            "dynamic_algorithm": bool(re.search(r"(?m)^\s*(?:CHECKSUM|ZAOMODE)\b", chunk))
+            and not unique_pins,
+        })
+    return entries, devices
+
+
+def parse_dlink_sequence(text: str) -> list[str]:
+    """Extract 3WiFi's 5000-entry D-Link PIN sequence table."""
+    match = re.search(r"array\s*\((.*?)\)\s*;", text, re.S)
+    if not match:
+        return []
+    return [str(int(n)).zfill(8) for n in re.findall(r"\b\d+\b", match.group(1))]
+
+
+def parse_broadcom_indicators(text: str) -> dict[str, Any]:
+    """Extract the WPS identity markers from qkaiser/broadcom-wps' fingerprint script."""
+    ie = re.search(r'BROADCOM_IE_PREFIX\s*=\s*bytes\.fromhex\("([0-9a-fA-F]+)"\)', text)
+    uuid = re.search(r'FIXED_WPS_UUID\s*=\s*bytes\.fromhex\("([0-9a-fA-F]+)"\)', text)
+    return {
+        "control_ie_prefix": ie.group(1).upper() if ie else None,
+        "fixed_wps_uuid": uuid.group(1).upper() if uuid else None,
+        "identity_defaults": {
+            "vendor": ["Broadcom"],
+            "model": ["Broadcom", "BroadcomAP"],
+            "model_number": ["1234", "123456"],
+            "device_name": ["BroadcomAP"],
+        },
+    }
+
+
 def main() -> int:
     wpspin_html = RAW_ROOT / "3wifi-wpspin" / "wpspin.html"
     airgeddon_db = RAW_ROOT / "airgeddon-known-pins" / "known_pins.db"
@@ -158,10 +221,14 @@ def main() -> int:
     openwrt_csv = RAW_ROOT / "openwrt-device-data" / "openwrt-devices-2026-12-07.csv"
     drumworks_csv = RAW_ROOT / "drumworks-router-default-passwords" / "routers.csv"
     broadcom_readme = RAW_ROOT / "broadcom-wps-fingerprint" / "README.md"
+    kcdtv_sh = RAW_ROOT / "kcdtv-wpspin" / "WPSPIN.sh"
+    dlink_php = RAW_ROOT / "3wifi-wpspin" / "dlink_seq.php"
+    broadcom_py = RAW_ROOT / "broadcom-wps-fingerprint" / "broadcom_fingerprint.py"
     missing = [
         str(p) for p in (
             wpspin_html, airgeddon_db, default_csv, wipwn_csv,
             openwrt_csv, drumworks_csv, broadcom_readme,
+            kcdtv_sh, dlink_php, broadcom_py,
         )
         if not p.is_file()
     ]
@@ -187,18 +254,28 @@ def main() -> int:
     broadcom_affected = parse_broadcom_affected_md(
         broadcom_readme.read_text(encoding="utf-8", errors="ignore")
     )
+    kcdtv_entries, kcdtv_devices = parse_kcdtv_wpspin(
+        kcdtv_sh.read_text(encoding="utf-8", errors="ignore")
+    )
+    dlink_sequence = parse_dlink_sequence(
+        dlink_php.read_text(encoding="utf-8", errors="ignore")
+    )
+    broadcom_indicators = parse_broadcom_indicators(
+        broadcom_py.read_text(encoding="utf-8", errors="ignore")
+    )
 
     static: dict[str, dict[str, list[str]]] = {}
     merge_static(static, airgeddon_entries, "airgeddon")
     merge_static(static, default_entries, "default-wps-pins")
     merge_static(static, wipwn_entries, "wipwn")
+    merge_static(static, kcdtv_entries, "kcdtv-wpspin")
     for pins in static.values():
         for sources in pins.values():
             sources.sort()
 
     invalid_checksum = sum(
-        1 for entries in (airgeddon_entries, default_entries, wipwn_entries) for _, pin in entries
-        if not is_valid_pin(pin)
+        1 for entries in (airgeddon_entries, default_entries, wipwn_entries, kcdtv_entries)
+        for _, pin in entries if not is_valid_pin(pin)
     )
 
     prefixes.sort(key=lambda item: (item["prefix"], item["algo"]))
@@ -224,6 +301,10 @@ def main() -> int:
             "openwrt_devices": len(openwrt_devices),
             "drumworks_routers": len(drumworks_routers),
             "broadcom_affected_rows": len(broadcom_affected),
+            "kcdtv_devices": len(kcdtv_devices),
+            "kcdtv_pin_entries": len(kcdtv_entries),
+            "dlink_sequence_entries": len(dlink_sequence),
+            "dlink_sequence_valid_rows": sum(1 for pin in dlink_sequence if is_valid_pin(pin)),
         },
         "prefix_algos": prefixes,
         "algo_models": models,
@@ -231,6 +312,9 @@ def main() -> int:
         "openwrt_devices": openwrt_devices,
         "default_credentials": drumworks_routers,
         "broadcom_affected": broadcom_affected,
+        "kcdtv_devices": kcdtv_devices,
+        "dlink_pin_sequence": dlink_sequence,
+        "wps_stack_indicators": broadcom_indicators,
     }
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     tmp = OUT_PATH.with_suffix(".json.tmp")

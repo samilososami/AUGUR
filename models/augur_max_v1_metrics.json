@@ -1,0 +1,185 @@
+{
+  "schema_version": 2,
+  "model": {
+    "name": "augur-max",
+    "version": 1,
+    "architecture": "byte-transformer",
+    "parameters": 11149885,
+    "d_model": 384,
+    "n_layers": 6,
+    "n_heads": 6,
+    "ffn_dim": 1536,
+    "max_len": 384,
+    "calibrated_on_real_data": false,
+    "source_corpus": "data/cache/knowledge.json",
+    "created_by": "Sami González Kamel",
+    "identity": "AUGUR",
+    "predictability_threshold": 0.65
+  },
+  "dataset": {
+    "train": 20366,
+    "val": 5104,
+    "test_oui_heldout": 4717,
+    "seen_oui_test": 5586,
+    "raw_examples": 30187
+  },
+  "encoder_training": {
+    "best_val_loss": 0.31141,
+    "epochs_run": 12,
+    "history": [
+      {
+        "epoch": 1,
+        "train_loss": 1.08411,
+        "val_loss": 0.8721,
+        "seconds": 57.3
+      },
+      {
+        "epoch": 2,
+        "train_loss": 0.60774,
+        "val_loss": 0.67774,
+        "seconds": 56.9
+      },
+      {
+        "epoch": 3,
+        "train_loss": 0.50964,
+        "val_loss": 0.55261,
+        "seconds": 56.9
+      },
+      {
+        "epoch": 4,
+        "train_loss": 0.4424,
+        "val_loss": 0.40716,
+        "seconds": 56.7
+      },
+      {
+        "epoch": 5,
+        "train_loss": 0.3614,
+        "val_loss": 0.40882,
+        "seconds": 56.8
+      },
+      {
+        "epoch": 6,
+        "train_loss": 0.32296,
+        "val_loss": 0.39687,
+        "seconds": 56.9
+      },
+      {
+        "epoch": 7,
+        "train_loss": 0.28632,
+        "val_loss": 0.36327,
+        "seconds": 56.8
+      },
+      {
+        "epoch": 8,
+        "train_loss": 0.25999,
+        "val_loss": 0.3434,
+        "seconds": 56.9
+      },
+      {
+        "epoch": 9,
+        "train_loss": 0.23868,
+        "val_loss": 0.34358,
+        "seconds": 56.9
+      },
+      {
+        "epoch": 10,
+        "train_loss": 0.21872,
+        "val_loss": 0.32437,
+        "seconds": 56.7
+      },
+      {
+        "epoch": 11,
+        "train_loss": 0.20386,
+        "val_loss": 0.31141,
+        "seconds": 56.8
+      },
+      {
+        "epoch": 12,
+        "train_loss": 0.19529,
+        "val_loss": 0.31167,
+        "seconds": 56.8
+      }
+    ]
+  },
+  "ranker_training": {
+    "best_val_loss": 0.7115,
+    "epochs_run": 8,
+    "train_top1": 0.685,
+    "val_top1": 0.6619
+  },
+  "test_oui_heldout": {
+    "heads": {
+      "n": 4717,
+      "brand_accuracy": 0.9754,
+      "family_accuracy": 0.8955,
+      "predictability_accuracy": 0.9661,
+      "predictability_precision": 0.972,
+      "predictability_recall": 0.9691,
+      "predictability_f1": 0.9705,
+      "predictability_tp_fp_fn_tn": [
+        2636,
+        76,
+        84,
+        1921
+      ],
+      "brand_accuracy_on_known_brands": 0.9436
+    },
+    "ranker": {
+      "n": 2720,
+      "top1": 0.6982,
+      "top5": 0.9386,
+      "mrr": 0.7966,
+      "baseline_top1": 0.6676
+    }
+  },
+  "val": {
+    "heads": {
+      "n": 5104,
+      "brand_accuracy": 0.9808,
+      "family_accuracy": 0.8973,
+      "predictability_accuracy": 0.9806,
+      "predictability_precision": 0.9823,
+      "predictability_recall": 0.9858,
+      "predictability_f1": 0.984,
+      "predictability_tp_fp_fn_tn": [
+        3050,
+        55,
+        44,
+        1955
+      ],
+      "brand_accuracy_on_known_brands": 0.9636
+    },
+    "ranker": {
+      "n": 3094,
+      "top1": 0.6619,
+      "top5": 0.9431,
+      "mrr": 0.7752,
+      "baseline_top1": 0.5924
+    }
+  },
+  "seen_oui_test": {
+    "heads": {
+      "n": 5586,
+      "brand_accuracy": 0.9925,
+      "family_accuracy": 0.8887,
+      "predictability_accuracy": 0.9839,
+      "predictability_precision": 1.0,
+      "predictability_recall": 0.9839,
+      "predictability_f1": 0.9919,
+      "predictability_tp_fp_fn_tn": [
+        5494,
+        0,
+        90,
+        2
+      ],
+      "brand_accuracy_on_known_brands": 0.9929
+    },
+    "ranker": {
+      "n": 5584,
+      "top1": 0.6821,
+      "top5": 0.9431,
+      "mrr": 0.7901,
+      "baseline_top1": 0.637
+    }
+  }
+}

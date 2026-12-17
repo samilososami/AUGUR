@@ -60,6 +60,42 @@ def brand_for_hint(hint: str) -> str:
     return BRAND_ALIASES.get(token, "OTHER")
 
 
+def canonical_catalog_brand(raw: str) -> str:
+    base = re.split(r"\s*\(", raw or "")[0].strip()
+    token = re.split(r"\s+", base)[0].strip(".,:;()[]").lower() if base else ""
+    if token in BRAND_ALIASES:
+        return BRAND_ALIASES[token]
+    low = base.lower()
+    for alias, canonical in BRAND_ALIASES.items():
+        if alias and alias in low:
+            return canonical
+    return "OTHER"
+
+
+def _catalog_rows(kb: KnowledgeBase) -> list[tuple[str, str]]:
+    rows: list[tuple[str, str]] = []
+    for device in kb.openwrt_devices():
+        rows.append((str(device.get("brand") or ""), str(device.get("model") or "")))
+    for router in kb.default_credentials():
+        rows.append((str(router.get("brand") or ""), str(router.get("model") or "")))
+    for device in kb.kcdtv_devices():
+        brand = str(device.get("brand") or "").split(" | ")[0]
+        model = str(device.get("model") or "").split(" | ")[0]
+        rows.append((brand, model))
+    for row in kb.broadcom_affected():
+        rows.append((str(row.get("vendor") or ""), str(row.get("product") or "")))
+    seen: set[tuple[str, str]] = set()
+    unique: list[tuple[str, str]] = []
+    for brand, model in rows:
+        key = (brand.strip().lower(), model.strip().lower())
+        if not key[0] and not key[1]:
+            continue
+        if key not in seen:
+            seen.add(key)
+            unique.append((brand.strip(), model.strip()))
+    return unique
+
+
 def _format_bssid(hex12: str) -> str:
     hex12 = hex12.upper()
     return ":".join(hex12[i:i + 2] for i in range(0, 12, 2))
@@ -190,8 +226,14 @@ def build_examples(
     positives_per_prefix: int = 4,
     static_per_oui: int = 2,
     negatives: int = 900,
+    catalog_devices: int = 0,
 ) -> list[dict[str, Any]]:
-    """Build the synthetic dataset; deterministic for a given seed and KB."""
+    """Build the synthetic dataset; deterministic for a given seed and KB.
+
+    ``catalog_devices > 0`` adds that many outside-catalog examples per router
+    from the OpenWrt/Drumworks/kcdtv/Broadcom metadata tables so the device
+    catalog is also represented as negative (no predictable PIN evidence) rows.
+    """
     rng = random.Random(seed)
     examples: list[dict[str, Any]] = []
 
@@ -301,6 +343,48 @@ def build_examples(
             true_pin=None, source="negative", oui=oui,
         ):
             made += 1
+
+    # 4) Optional router catalog metadata (OpenWrt, Drumworks, kcdtv, Broadcom)
+    # as additional no-evidence examples with realistic brand/model strings.
+    if catalog_devices > 0:
+        for brand_raw, model_raw in _catalog_rows(kb):
+            brand_label = canonical_catalog_brand(brand_raw)
+            for _ in range(catalog_devices):
+                oui = ""
+                for _attempt in range(20):
+                    candidate = "".join(rng.choice("0123456789ABCDEF") for _ in range(6))
+                    if candidate not in excluded_ouis:
+                        oui = candidate
+                        break
+                if not oui:
+                    continue
+                bssid = _format_bssid(oui + "".join(
+                    rng.choice("0123456789ABCDEF") for _ in range(6)
+                ))
+                tag = rng.choice([f"{rng.randint(0, 9999):04d}", f"{rng.randint(0, 0xFFFF):04X}"])
+                if model_raw and rng.random() < 0.45:
+                    ssid = f"{model_raw[:24]}_{tag}"
+                elif brand_raw and rng.random() < 0.7:
+                    ssid = f"{brand_raw[:20]}_{tag}"
+                else:
+                    ssid = rng.choice([f"WiFi-{tag}", f"INTERNET_{tag}", f"Home_{tag}"])
+                obs = _make_observation(
+                    rng, bssid, ssid=ssid, hint=None, brand="UNKNOWN", serial=None,
+                )
+                wps = obs.get("wps")
+                if isinstance(wps, dict):
+                    if brand_raw and rng.random() < 0.7:
+                        wps["manufacturer"] = brand_raw[:64]
+                    if model_raw and rng.random() < 0.7:
+                        wps["model_name"] = model_raw[:64]
+                    if model_raw and rng.random() < 0.4:
+                        tokens = model_raw.split()
+                        if tokens:
+                            wps["model_number"] = tokens[-1][:32]
+                add_example(
+                    obs, brand=brand_label, family="none", predictable=0,
+                    true_pin=None, source="catalog_device", oui=oui,
+                )
 
     rng.shuffle(examples)
     return examples

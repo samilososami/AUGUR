@@ -63,6 +63,46 @@ def _add_unique(items: list[str], value: str) -> None:
         items.append(value)
 
 
+def _credential_identifiers(
+    observation: Observation,
+    router: dict[str, Any] | None = None,
+    brand: str | None = None,
+) -> list[str]:
+    values: list[str] = []
+
+    def add(value: Any) -> None:
+        if isinstance(value, str) and value.strip():
+            cleaned = value.strip()
+            if cleaned not in values:
+                values.append(cleaned)
+
+    add(observation.ssid)
+    for source in (observation.wps, observation.m1):
+        if source is None:
+            continue
+        for field in ("manufacturer", "model_name", "model_number", "device_name"):
+            add(getattr(source, field, None))
+    if router:
+        for hint in router.get("profile", {}).get("model_hints", []):
+            add(hint)
+    if brand:
+        add(brand)
+    return values
+
+
+def _attach_management_defaults(
+    router: dict[str, Any],
+    observation: Observation,
+    kb: KnowledgeBase,
+    brand: str | None = None,
+) -> dict[str, Any]:
+    identifiers = _credential_identifiers(observation, router, brand)
+    router["management_defaults"] = kb.lookup_default_credentials(
+        identifiers, brand_hint=brand,
+    )
+    return router
+
+
 def _router_section(obs: Observation, matches: list[PrefixMapping], kb: KnowledgeBase) -> dict[str, Any]:
     prefixes: list[str] = []
     algo_ids: list[str] = []
@@ -76,7 +116,7 @@ def _router_section(obs: Observation, matches: list[PrefixMapping], kb: Knowledg
             algo_ids.append(match.algo)
             for hint in kb.model_hints(match.algo):
                 _add_unique(hints, hint)
-    return {
+    router = {
         "bssid": obs.bssid,
         "oui": obs.oui,
         "ssid": obs.ssid,
@@ -92,7 +132,9 @@ def _router_section(obs: Observation, matches: list[PrefixMapping], kb: Knowledg
             "confidence": None,
             "model_hints": hints[:20],
         },
+        "management_defaults": [],
     }
+    return _attach_management_defaults(router, obs, kb)
 
 
 def collect_candidate_pool(
@@ -305,14 +347,17 @@ def predict(
         )
         if model is not None:
             model_result = model.score(observation, {})
-            output["router"] = _apply_model_profile(router, model_result)
+            output["router"] = _attach_management_defaults(
+                _apply_model_profile(router, model_result), observation, kb,
+                brand=model_result.get("brand"),
+            )
             output["model"] = _model_info(model_result, model)
         return output
 
     if model is not None:
         model_result = model.score(observation, candidates)
         output = _predict_with_model(
-            observation, router, candidates, cap, model, model_result,
+            observation, router, candidates, cap, model, model_result, kb=kb,
         )
         return output
 
@@ -343,8 +388,13 @@ def _predict_with_model(
     cap: int,
     model: Any,
     model_result: dict[str, Any],
+    kb: KnowledgeBase | None = None,
 ) -> dict[str, Any]:
     model_router = _apply_model_profile(router, model_result)
+    if kb is not None:
+        _attach_management_defaults(
+            model_router, observation, kb, brand=model_result.get("brand"),
+        )
     predictability = float(model_result["predictability"])
     threshold = float(getattr(model, "predictability_threshold", 0.5))
     if predictability < threshold:

@@ -16,7 +16,7 @@
         "sequence"
       ],
       "status": "ingested",
-      "notes": "Port en Python de las 52 definiciones de wpspin.html (51 generadores + PIN vacío) y del catálogo de 512 prefijos OUI/modelo únicos de sus textareas. Incluye dlink_seq.php (secuencia D-Link de 5000 PINs), descargado pero pendiente de ingerir. Atribución en THIRD_PARTY_NOTICES.md.",
+      "notes": "Port en Python de las 52 definiciones de wpspin.html (51 generadores + PIN vacío) y del catálogo de 512 prefijos OUI/modelo únicos. Incluye dlink_seq.php ingerido como secuencia D-Link 5K de 5.000 PINs (todos con checksum válido); el generador lineal por modelo necesita parámetros k,x0 no públicos. Atribución en THIRD_PARTY_NOTICES.md.",
       "raw_files": [
         {
           "name": "wpspin.html",
@@ -87,13 +87,13 @@
       "name": "kcdtv/WPSPIN",
       "url": "https://github.com/kcdtv/WPSPIN",
       "license": "GPL-3.0",
-      "role": "secondary_pending",
+      "role": "secondary_ingested",
       "kinds": [
         "model_ssid_pin_table",
         "oui_model_map"
       ],
-      "status": "pending_ingest",
-      "notes": "WPSPIN.sh contiene 52 bloques de fabricante, ~50 PINs y listas de modelos/SSID; BSSID.txt añade 544 líneas de modelos soportados. Descargado a caché; parser de tabla shell pendiente.",
+      "status": "ingested",
+      "notes": "Parser del case de WPSPIN.sh: 38 dispositivos/ramas, 22 marcas y 32 modelos; 58 pares prefijo→PIN literales ingeridos (ya cubiertos en la tabla estática combinada). Las ramas con algoritmos dinámicos quedan como metadatos de dispositivo/SSID; BSSID.txt queda como lista de referencia.",
       "raw_files": [
         {
           "name": "WPSPIN.sh",
@@ -296,15 +296,15 @@
       "name": "Broadcom WPS SDK fingerprint (qkaiser/broadcom-wps)",
       "url": "https://github.com/qkaiser/broadcom-wps",
       "license": "MIT",
-      "role": "secondary_catalogued",
+      "role": "secondary_ingested",
       "kinds": [
         "affected_devices",
         "sdk_fingerprint",
         "chipset_labels",
         "vendor_extensions"
       ],
-      "status": "catalogued",
-      "notes": "README con 262 filas de dispositivos afectados por la implementación WPS de Broadcom (vendor, producto, versiones, ISP) y firma de detection (IE propietario 00:10:18:02, UUID WPS fijo, vendor/model por defecto, quirk ACK/NACK). Parser de tabla pendiente.",
+      "status": "ingested",
+      "notes": "README con 262 filas de dispositivos afectados ingeridas y constantes de firma extraídas de broadcom_fingerprint.py: IE propietario 00101802, UUID WPS fijo 000102030405060708090A0B0C0D0EBB, identidades por defecto (Broadcom / BroadcomAP / model_number 1234,123456) y quirk ACK/NACK.",
       "raw_files": [
         {
           "name": "README.md",
@@ -329,15 +329,15 @@
       "name": "OpenWrt device snapshot (deeddy/openwrt-device-data)",
       "url": "https://github.com/deeddy/openwrt-device-data",
       "license": "CC-BY-SA-4.0",
-      "role": "secondary_catalogued",
+      "role": "secondary_ingested",
       "kinds": [
         "devices",
         "brands_models_versions",
         "chipsets",
         "wlan_hardware"
       ],
-      "status": "catalogued",
-      "notes": "Snapshot de 315 dispositivos OpenWrt a la venta (2026-12-07): marca, modelo, versión, release/target, SoC, CPU, flash/RAM, wifi, wlan_hardware, año. El toh.json completo del wiki devolvió 503/Anubis por curl; este snapshot es descargable. Parser pendiente.",
+      "status": "ingested",
+      "notes": "Snapshot de 315 dispositivos OpenWrt parseado (47 marcas, 286 modelos): marca, modelo, versión, release/target, SoC, CPU, flash/RAM, wifi, wlan_hardware, año. El toh.json completo del wiki devolvió 503/Anubis por curl; este snapshot es descargable.",
       "raw_files": [
         {
           "name": "README.md",
@@ -362,13 +362,13 @@
       "name": "router-default-passwords (Drumworks)",
       "url": "https://github.com/Drumworks/router-default-passwords",
       "license": "CC-BY-4.0",
-      "role": "secondary_catalogued",
+      "role": "secondary_ingested",
       "kinds": [
         "default_credentials",
         "brands_models"
       ],
-      "status": "catalogued",
-      "notes": "637 modelos de router con IP de gateway, usuario/contraseña por defecto, tipo de credencial, pasos de reseteo, fuente y confianza (generado 2026-12-17). No contiene WPS PIN; útil para identificación marca/modelo y credenciales por defecto. Parser pendiente.",
+      "status": "ingested",
+      "notes": "637 modelos de router parseados (239 marcas, 636 modelos; 50 pares usuario/contraseña únicos) con IP de gateway, credenciales por defecto, tipo, fuente y confianza. Expuesto en la salida como router.management_defaults para que la app muestre el acceso de gestión al obtener la contraseña.",
       "raw_files": [
         {
           "name": "routers.csv",
@@ -477,7 +477,7 @@
         "pixie_vulnerable_models"
       ],
       "status": "reference_only",
-      "notes": "164 líneas de nombres/modelos WSC asociados a vulnerabilidad Pixie; repo sin licencia -> solo referencia local, no redistribuir. Parser pendiente."
+      "notes": "164 líneas de nombres/modelos WSC asociados a vulnerabilidad Pixie; repo sin licencia SPDX -> solo referencia local, no se ingiere ni redistribuye."
     },
     {
       "id": "ieee-oui-ma-l",

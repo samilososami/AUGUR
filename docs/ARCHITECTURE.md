@@ -49,9 +49,10 @@ observación JSON (scan + IEs WPS + M1 opcional)
 
 ## Las dos tareas neuronales
 
-La red no es un modelo conversacional ni un generador de texto libre. Es un modelo pequeño
-**(objetivo: 3–10M parámetros, int8 de unos pocos MB, <100 MB de RAM, decenas de ms por
-JSON)** con un encoder compartido para:
+La red no es un modelo conversacional ni un generador de texto libre. El prototipo NumPy
+tiene ~49k parámetros y `augur-max` es un transformer compacto propio de ~11,15M parámetros
+(entrenado en GPU; la app Android requerirá cuantización/exportación posterior), con un
+encoder compartido para:
 
 - bytes del BSSID y embedding de OUI;
 - tokenización a nivel de carácter de SSID, `manufacturer`, `model_name`,
@@ -100,16 +101,21 @@ aleatorio, el modelo sobrepredecirá; por eso forman parte obligatoria del plan 
 - **Fuentes**: registro con URL, licencia, rol y notas en `data/sources.json`. Las fuentes
   con `raw_files` se descargan a `data/cache/raw/` (ignorada por git); las GPL no se
   redistribuyen en el repo.
-- **Ingesta**: `scripts/build_knowledge.py` parsea 3WiFi `wpspin.html` (512 prefijos únicos),
-  `known_pins.db` de airgeddon, `pins.csv` de Default-WPS-PINs y `pins.csv` de wipwn (1.577
-  OUIs y 7.285 pares PIN/OUI tras cruzar y deduplicar). También ingiere 315 dispositivos
-  OpenWrt, 637 routers con credenciales por defecto y 262 filas de dispositivos afectados
-  por la firma Broadcom WPS. El resultado métrico se imprime en cada build.
-- **Pendiente de ingesta**: `kcdtv/WPSPIN` (tabla shell), `dlink_seq.php` (secuencia D-Link
-  de 5000 PINs), tabla completa de OpenWrt TOH (el `toh.json` del wiki bloquea curl con
-  Anubis; hay snapshot de 315 filas), parser de `vulnwsc.txt` (164 modelos Pixie, sin
-  licencia) y bases comunitarias externas como 3WiFi online (requiere revisar términos y
-  permiso; no se scrapea a ciegas). El manifiesto `data/sources.json` ya cataloga 27 fuentes.
+- **Ingesta**: `scripts/build_knowledge.py` parsea 3WiFi `wpspin.html` (512 entradas de
+  prefijo, 393 prefijos únicos, 52 definiciones de algoritmo) y `dlink_seq.php` (secuencia
+  D-Link 5K de 5.000 PINs con checksum válido); `known_pins.db` de airgeddon (536 OUIs /
+  1.809 entradas), `pins.csv` de Default-WPS-PINs (579 OUIs / 3.037 filas válidas de 3.333)
+  y `pins.csv` de wipwn (1.563 OUIs / 7.227 entradas), más 58 pares literales de kcdtv
+  `WPSPIN.sh` ya cubiertos: **1.577 OUIs, 7.285 pares PIN/OUI y 4.573 PINs únicos** tras
+  deduplicar. También ingiere 315 dispositivos OpenWrt (47 marcas, 286 modelos), 637 routers
+  Drumworks (239 marcas, 636 modelos; 50 pares usuario/contraseña únicos), 262 filas de
+  dispositivos Broadcom (30 vendors) e indicadores de firma WPS, y 38 dispositivos/ramas de
+  kcdtv (22 marcas, 32 modelos). El resultado métrico se imprime en cada build.
+- **Pendiente de ingesta**: tabla completa de OpenWrt TOH (el `toh.json` del wiki bloquea
+  curl con Anubis; hay snapshot de 315 filas), `vulnwsc.txt` (164 modelos Pixie, sin licencia
+  SPDX, solo referencia local) y bases comunitarias externas como 3WiFi online (requiere
+  revisar términos y permiso; no se scrapea a ciegas). El manifiesto `data/sources.json`
+  cataloga 27 fuentes.
 - **Fases siguientes de datos**: pares sintéticos generados desde fórmulas y perfiles,
   capturas propias/autorizadas en laboratorio, feedback de intentos reales de la app
   (aceptado/rechazado/NACK/bloqueo) y negativos de PIN aleatorio. Evaluación separando por
@@ -133,16 +139,45 @@ aleatorio, el modelo sobrepredecirá; por eso forman parte obligatoria del plan 
   fuera de catálogo. Se reportan OUIs vistas y OUIs held-out por separado.
 - **Limitaciones**: datos sintéticos con campos demasiado limpios; sin capturas reales ni
   feedback; los PINs siguen generándose con fórmulas/checksum deterministas y la red solo
-  ordena/se abstiene. El siguiente salto (`augur-max`) es un transformer compacto propio
-  (objetivo inicial 10–30M parámetros, ajustado con curvas de escalado y entrenado en una
-  RTX 4070 Super de 12 GB) sobre el corpus completo ampliado, con la base de conocimiento
-  como memoria externa exacta y recuperación de candidatos; nunca un 0.5B para el predictor.
+  ordena/se abstiene. El salto a `augur-max` mantiene la base de conocimiento como memoria
+  externa exacta y recuperación de candidatos en vez de memorizar los PINs en los pesos.
+
+## Implementación augur-max (transformer propio)
+
+- **Entrada**: el JSON canónico de la observación se serializa en UTF-8 y se tokeniza a
+  nivel de byte (vocabulario de 259: 256 bytes + PAD/BOS/EOS). Los campos hex enormes que no
+  aportan identidad (`public_key`, `enrollee_nonce`) se resumen por longitud para no gastar
+  contexto; longitud máxima 384 tokens. No hay tokenizer ni pesos preentrenados externos.
+- **Modelo** (`augur/max_model.py`): transformer encoder de 6 capas, `d_model=384`, 6
+  cabezas, FFN 1536, pre-norm, activación GELU y dropout 0,08 (~11,15M parámetros). El token
+  BOS resume la observación; tres cabezas lineales predicen marca (27 clases), familia WPS
+  (34) y logit de predictibilidad. El ranker es un MLP sobre `[embedding del router; 63
+  features del candidato]` con softmax enmascarado sobre el pool determinista.
+- **Entrenamiento** (`scripts/train_max.py`): PyTorch 2.11 + CUDA 12.8 en la RTX 4070 Super
+  (12 GB), AMP bf16, AdamW con scheduler coseno y dos etapas (encoder+cabezas, después ranker
+  con encoder congelado). Corpus sintético de 30.187 ejemplos construido desde todo el
+  catálogo: positivos de prefijo, positivos de tablas estáticas, negativos fuera de catálogo y
+  metadatos de los 1.252 dispositivos OpenWrt/Drumworks/kcdtv/Broadcom; splits por OUI y
+  control de OUIs vistas. Entrenamiento final: 12 épocas de encoder (mejor `val_loss` 0,3114),
+  8 de ranker (`val_loss` 0,7115), umbral 0,65, 20.366/5.104/4.717 ejemplos
+  train/val/test-OUI-heldout. Métricas en `models/augur_max_v1_metrics.json` (y en la
+  caché `data/cache/model_metrics_max.json`).
+- **Persistencia e inferencia**: checkpoint `.pt` (44,6 MB en fp32) con `state_dict`,
+  configuración, etiquetas, umbral y metadatos (`name: augur-max`, `version`, `created_by`,
+  `identity: AUGUR`, `calibrated_on_real_data: false`). `AugurMaxModel` implementa el mismo
+  `score()` que `TwoHeadNet` y el CLI lo selecciona con `--max-model`. Requiere torch; para
+  la app Android hará falta exportación/quantización y empaquetado posterior.
+- **Nota sobre licencias**: el checkpoint se entrena con ejemplos derivados del catálogo
+  compilado (incluye tablas GPL-3.0 en caché local); antes de publicar pesos o un knowledge
+  pack distribuible hay que resolver las obligaciones de cada fuente y elegir licencia propia.
 
 ## Fases
 
 1. **Fase 1 (hecha)**: contrato, catálogo de fuentes, línea base determinista, CLI y tests.
-2. **Fase 2 (prototipo hecho)**: corpus sintético, dos cabezas neuronales en NumPy,
-   integración CLI y evaluación separada por OUI. Pendiente: ampliar fuentes, calibrar con
-   datos reales y exportar a la app.
-3. **Fase 3**: integración en la app (perfil + candidatos + acciones), feedback loop,
+2. **Fase 2 (hecha)**: corpus ampliado a 27 fuentes y 1.577 OUIs, prototipo NumPy,
+   transformer `augur-max` entrenado en GPU, CLI con `--max-model`, lookup de credenciales
+   de gestión por defecto (`router.management_defaults`) y 35 tests. `calibrated` sigue
+   `false` hasta calibrar con capturas e intentos reales.
+3. **Fase 3**: integración en la app (perfil + candidatos + acciones + mostrar
+   `management_defaults` al obtener la contraseña de la red), feedback loop,
    `probe_wps_m1` contra routers reales y empaquetado offline.

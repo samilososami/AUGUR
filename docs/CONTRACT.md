@@ -95,7 +95,8 @@ Un objeto JSON con la observación del router. `bssid` es obligatorio; el resto 
       "wps_stack": null,
       "confidence": null,
       "model_hints": ["Vodafone EasyBox 802", "Vodafone EasyBox 803", "Vodafone EasyBox 803 A"]
-    }
+    },
+    "management_defaults": []
   }
 }
 ```
@@ -169,3 +170,28 @@ Con el modelo neuronal se rellenan `brand` (si no es `UNKNOWN`/`OTHER`), `wps_st
 legible del algoritmo o `static_table`), `confidence`/`predictability`,
 `brand_probability` y `wps_stack_confidence`; `model_family` y `chipset` siguen reservados
 para etiquetas de entrenamiento más ricas.
+
+### `router.management_defaults`
+
+Lista (máximo 5) de credenciales de acceso a la web de gestión que coinciden con la marca/modelo
+observados en ESSID, IEs WPS o M1, cruzando el catálogo Drumworks de contraseñas por defecto:
+
+```json
+{
+  "brand": "D-Link",
+  "model": "DIR-615 (rev A)",
+  "category": "router",
+  "default_gateway_ip": "192.168.0.1",
+  "default_username": "admin",
+  "default_password": "password",
+  "credential_type": "static",
+  "confidence": "high",
+  "last_verified": "2026-12-17",
+  "source_url": "https://..."
+}
+```
+
+Se devuelve vacío si no hay coincidencia de modelo (una coincidencia solo de marca no basta).
+AUGUR proporciona el dato; la app lo muestra cuando obtiene la contraseña de la red del router
+mediante un PIN WPS válido, como ayuda para entrar en el panel de gestión. No implica que la
+credencial siga siendo válida (el usuario puede haberla cambiado).

@@ -130,6 +130,51 @@ class PredictorTests(unittest.TestCase):
         self.assertEqual(len(result["candidates"]), 1)
         self.assertEqual(result["candidates"][0]["pin"], "12345670")
 
+    def test_management_defaults_match_model_and_ignore_unrelated(self):
+        kb = KnowledgeBase({
+            "schema_version": 1,
+            "prefix_algos": [],
+            "algo_models": {},
+            "static_pins": {"445566": {"12345670": ["airgeddon"]}},
+            "default_credentials": [
+                {
+                    "brand": "D-Link",
+                    "model": "DIR-615 (rev A)",
+                    "category": "router",
+                    "default_gateway_ip": "192.168.0.1",
+                    "default_username": "admin",
+                    "default_password": "password",
+                    "credential_type": "static",
+                    "confidence": "high",
+                    "last_verified": "2026-12-17",
+                    "source_url": "https://example.invalid",
+                },
+                {
+                    "brand": "D-Link",
+                    "model": "DIR-X5460 (EXO AX5400)",
+                    "category": "router",
+                    "default_gateway_ip": "192.168.0.1",
+                    "default_username": "",
+                    "default_password": "label",
+                    "credential_type": "label-unique",
+                    "confidence": "high",
+                    "last_verified": "2026-12-17",
+                    "source_url": "https://example.invalid",
+                },
+            ],
+        })
+        matched = predict(
+            self._observe("44:55:66:00:00:01", ssid="DIR-615", wps={"present": True, "model_name": "DIR-615"}),
+            kb,
+        )
+        self.assertEqual(len(matched["router"]["management_defaults"]), 1)
+        self.assertEqual(matched["router"]["management_defaults"][0]["default_password"], "password")
+        unrelated = predict(
+            self._observe("44:55:66:00:00:01", ssid="OtherNet", wps={"present": True, "model_name": "XR-1000"}),
+            kb,
+        )
+        self.assertEqual(unrelated["router"]["management_defaults"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

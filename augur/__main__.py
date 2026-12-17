@@ -5,6 +5,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 from .contract import ContractError, Observation
 from .knowledge import KnowledgeBase
@@ -17,9 +18,20 @@ DEFAULT_MODEL = REPO_ROOT / "models" / "augur_tiny_v1.npz"
 FETCH_HINT = "Ejecuta: python3 scripts/fetch_sources.py && python3 scripts/build_knowledge.py"
 
 
-def _load_model(args: argparse.Namespace) -> tuple[TwoHeadNet | None, str | None]:
+def _load_model(args: argparse.Namespace) -> tuple[Any | None, str | None]:
     if args.no_model:
         return None, None
+    if args.max_model:
+        model_path = Path(args.max_model)
+        if not model_path.is_file():
+            return None, f"no existe el modelo: {model_path}"
+        try:
+            from .max_model import AugurMaxModel
+            return AugurMaxModel.load(model_path), None
+        except ImportError as exc:
+            return None, f"augur-max requiere torch instalado: {exc}"
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
+            return None, f"no se pudo cargar el modelo {model_path}: {exc}"
     model_path = Path(args.model) if args.model else DEFAULT_MODEL
     if not model_path.is_file():
         if args.model:
@@ -70,7 +82,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="candidate cap, default 10, hard ceiling 10")
     model_group = p.add_mutually_exclusive_group()
     model_group.add_argument(
-        "--model", help=f"model checkpoint (.npz; default: {DEFAULT_MODEL} if it exists)",
+        "--model", help=f"tiny model checkpoint (.npz; default: {DEFAULT_MODEL} if it exists)",
+    )
+    model_group.add_argument(
+        "--max-model", help="augur-max transformer checkpoint (.pt; requires torch)",
     )
     model_group.add_argument(
         "--no-model", action="store_true", help="use deterministic baseline only",

@@ -6,16 +6,19 @@ Predictor offline de PINs WPS orientado a **entender el router** antes de propon
 perfila marca/familia/chipset, combina algoritmos conocidos y tablas de PINs por defecto, y
 se abstiene cuando no hay evidencia de que el PIN sea predecible.
 
-## Estado actual: fase 2 (prototipo compacto entrenado)
+## Estado actual: fase 2 (prototipo compacto + augur-max entrenado en GPU)
 
 - Contrato JSON de entrada/salida con cuatro veredictos (`predicted`, `insufficient_evidence`,
   `not_predictable`, `wait_unlock`), `max_candidates` por defecto **10** (tope duro 10) y
   candidatos que **nunca se rellenan** para llegar al máximo.
 - Línea base determinista: 51 generadores de PIN (port de 3WiFi `wpspin.html`) + PIN vacío
   aparte, catálogo de prefijos OUI/modelo de 3WiFi y tablas estáticas por OUI (airgeddon +
-  Default-WPS-PINs + wipwn; **1.577 OUIs y 7.285 pares PIN/OUI** en caché local). El corpus
-  incluye además 315 dispositivos OpenWrt, 637 routers con credenciales por defecto y 262
-  dispositivos afectados por la firma Broadcom WPS.
+  Default-WPS-PINs + wipwn + kcdtv; **1.577 OUIs y 7.285 pares PIN/OUI** en caché local).
+  El corpus completo está detallado abajo.
+- `router.management_defaults` en la salida: si marca/modelo del router coinciden con el
+  catálogo Drumworks de credenciales de gestión por defecto, se devuelven IP de gateway,
+  usuario y contraseña por defecto (hasta 5 coincidencias) para que la app los muestre al
+  obtener la contraseña de la red.
 - **Prototipo neuronal propio desde cero** en NumPy (`augur/model.py`, `augur/features.py`):
   encoder de observaciones con n-gramas de carácter hasheados + flags de protocolo; cabeza de
   marca, cabeza de familia/algoritmo WPS y logit de predictibilidad; ranker de candidatos con
@@ -25,10 +28,15 @@ se abstiene cuando no hay evidencia de que el PIN sea predecible.
   tablas estáticas y negativos fuera de catálogo; splits separados por OUI (vistas vs. no
   vistas) y métricas en `data/cache/model_metrics.json`.
 - CLI `python -m augur predict` (carga `models/augur_tiny_v1.npz` por defecto; `--no-model`
-  usa solo la línea base) y **26 tests** unitarios.
-- Probabilidades del prototipo: **`calibrated: false`**; son sintéticas y todavía no están
-  calibradas con routers reales. Pendiente: ampliar corpus con las fuentes del subagente,
-  entrenar `augur-max` (transformer compacto propio, objetivo 10–30M parámetros) en GPU, y
+  usa solo la línea base; `--max-model models/augur_max_v1.pt` usa el transformer si torch
+  está instalado) y **35 tests** unitarios (2 requieren torch y se saltan sin él).
+- **`augur-max`** (`augur/max_model.py`, `scripts/train_max.py`): transformer byte-level
+  propio entrenado desde cero en la RTX 4070 Super sobre el corpus completo. **11.149.885
+  parámetros** (6 capas, `d_model=384`, 6 cabezas, FFN 1536, contexto de 384 bytes), AMP
+  bf16, dos etapas (encoder+cabezas y ranker de candidatos con encoder congelado). Checkpoint
+  `models/augur_max_v1.pt` (44,6 MB, fp32) con metadatos `created_by` e `identity: AUGUR`.
+- Probabilidades de ambos modelos: **`calibrated: false`**; son sintéticas y todavía no están
+  calibradas con routers reales. Pendiente: exportar/quantizar `augur-max` para Android y
   hacer pruebas reales de campo (incluida la acción `probe_wps_m1`).
 
 ### Métricas del prototipo (solo corpus sintético, no son rendimiento real)
@@ -41,14 +49,55 @@ se abstiene cuando no hay evidencia de que el PIN sea predecible.
 Las métricas altas de marca responden a que el generador sintético mete pistas de modelo
 demasiado limpias; sirven para comparar arquitecturas, no como promesa de campo.
 
+### Métricas de `augur-max` (solo corpus sintético, no son rendimiento real)
+
+Entrenado sobre 30.187 ejemplos sintéticos del catálogo completo (20.366 train / 5.104 val /
+4.717 test OUI-heldout; 5.586 de control con OUIs vistas), 12 épocas de encoder (mejor
+`val_loss` 0,3114) y 8 de ranker (`val_loss` 0,7115), umbral de predictibilidad 0,65.
+Checkpoint: `models/augur_max_v1.pt` (44.630.037 bytes; fuera de git, se distribuye por
+release). Métricas completas en `models/augur_max_v1_metrics.json`.
+
+| split | brand acc | family acc | predictibilidad F1 | ranker top-1 | baseline top-1 | top-5 | MRR |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| OUIs vistas (control) | 0,9925 | 0,8887 | 0,9919 | 0,6821 | 0,6370 | 0,9431 | 0,7901 |
+| OUIs no vistas (held-out) | 0,9754 | 0,8955 | 0,9705 | 0,6982 | 0,6676 | 0,9386 | 0,7966 |
+
+`augur-max` mejora la precisión de familia/algoritmo WPS frente al prototipo tiny (0,896 vs
+0,793 en held-out) y al ranker sobre la línea base; la comparación con tiny no es exactamente
+1:1 porque el corpus sintético y el test son distintos. Sigue siendo un techo de laboratorio:
+el sesgo del generador sintético (campos limpios, ausencia de capturas reales) significa que
+sus probabilidades no deben interpretarse como éxito de campo hasta calibrar con routers
+reales.
+
+## Corpus (caché local compilada)
+
+Todo se compila desde **27 fuentes catalogadas** en [`data/sources.json`](data/sources.json)
+hacia `data/cache/knowledge.json` (~686 KB), que no se versiona por licencias GPL/CC de
+algunos orígenes.
+
+| Bloque | Contenido |
+| --- | --- |
+| Algoritmos | **52** definiciones (51 generadores + PIN vacío) portadas de 3WiFi; **512** entradas prefijo OUI/modelo (**393 prefijos únicos**), 33 algoritmos con prefijos |
+| Tablas estáticas por OUI | **1.577 OUIs**, **7.285 pares PIN/OUI**, **4.573 PINs únicos** (máx. 86 PINs/OUI, media 4,6, mediana 3) |
+| Origen de las tablas | airgeddon: 536 OUIs / 1.809 entradas; Default-WPS-PINs: 579 OUIs / 3.037 válidas (3.333 filas); wipwn: 1.563 OUIs / 7.227 entradas; kcdtv: 58 pares literales ya cubiertos por la tabla combinada |
+| Integridad | 1.708 filas de origen con checksum WPS inválido (se conservan marcadas y penalizadas ×0,25) |
+| Catálogo de dispositivos | **1.252 fichas**: 315 OpenWrt (47 marcas, 286 modelos), 637 routers Drumworks (239 marcas, 636 modelos), 262 dispositivos Broadcom (30 vendors), 38 ramas kcdtv (22 marcas, 32 modelos) |
+| Unión de catálogos | **299 etiquetas de marca** y **1.209 pares marca-modelo** (sin deduplicar variantes de mayúsculas) |
+| Credenciales de gestión | 637 routers Drumworks, **50 pares usuario/contraseña únicos**; tipos: 216 `static`, 207 `label-unique`, 154 `set-on-setup`, 60 `app-only` |
+| Secuencia D-Link 5K | **5.000 PINs**, todos con checksum válido (`dlink_seq.php`) |
+| Firma Broadcom WPS | IE propietario `00101802`, UUID WPS fijo `000102030405060708090A0B0C0D0EBB`, vendor/model por defecto `Broadcom`/`BroadcomAP`, model_number `1234`/`123456` |
+| Licencias | 3WiFi Apache-2.0; wipwn/broadcom-wps/Hidaro MIT; OpenWrt CC-BY-SA-4.0; Drumworks CC-BY-4.0; airgeddon/Default-WPS-PINs/kcdtv GPL-3.0 solo en caché local |
+
 ## Uso rápido
 
 ```bash
 python3 scripts/fetch_sources.py
 python3 scripts/build_knowledge.py
-python3 scripts/train_model.py              # genera models/augur_tiny_v1.npz
+python3 scripts/train_model.py              # genera models/augur_tiny_v1.npz (NumPy)
+python3 scripts/train_max.py                # entrena augur-max (requiere PyTorch + CUDA)
 python3 -m augur predict -i examples/router.json
 python3 -m augur predict -i examples/router.json --no-model      # solo línea base
+python3 -m augur predict -i examples/router.json --max-model models/augur_max_v1.pt
 python3 -m augur predict -i examples/router.json --max-candidates 5
 python3 -m unittest discover -s tests -v
 ```
