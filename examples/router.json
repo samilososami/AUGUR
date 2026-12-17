@@ -1,0 +1,14 @@
+{
+  "bssid": "38:22:9D:11:22:33",
+  "ssid": "Vodafone-1122",
+  "freq_mhz": 2437,
+  "signal_dbm": -58,
+  "wps": {
+    "present": true,
+    "version": "1.0",
+    "state": 2,
+    "ap_setup_locked": false,
+    "device_password_id": 0,
+    "config_methods": ["Label", "PBC"]
+  }
+}

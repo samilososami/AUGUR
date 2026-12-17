@@ -1,0 +1,219 @@
+{
+  "schema_version": 1,
+  "accessed_at": "2026-12-17",
+  "notes": "Registro de fuentes de fórmulas, tablas y bases de PIN WPS. Las fuentes con raw_files se descargan a data/cache/raw/ (ignorada por git); las de licencia GPL no se redistribuyen en el repo.",
+  "sources": [
+    {
+      "id": "3wifi-wpspin",
+      "name": "3WiFi WPSPIN (binarymaster/3WiFi)",
+      "url": "https://github.com/binarymaster/3WiFi",
+      "license": "Apache-2.0",
+      "role": "primary_ingested",
+      "kinds": ["algorithms", "oui_model_map", "static_pins", "sequence"],
+      "status": "ingested",
+      "notes": "Port en Python de las 52 definiciones de wpspin.html (51 generadores + PIN vacío) y del catálogo de 512 prefijos OUI/modelo únicos de sus textareas. Incluye dlink_seq.php (secuencia D-Link de 5000 PINs), descargado pero pendiente de ingerir. Atribución en THIRD_PARTY_NOTICES.md.",
+      "raw_files": [
+        {
+          "name": "wpspin.html",
+          "url": "https://raw.githubusercontent.com/binarymaster/3WiFi/master/wpspin.html"
+        },
+        {
+          "name": "wpspin.php",
+          "url": "https://raw.githubusercontent.com/binarymaster/3WiFi/master/wpspin.php"
+        },
+        {
+          "name": "dlink_seq.php",
+          "url": "https://raw.githubusercontent.com/binarymaster/3WiFi/master/dlink_seq.php"
+        },
+        {
+          "name": "LICENSE",
+          "url": "https://raw.githubusercontent.com/binarymaster/3WiFi/master/LICENSE"
+        }
+      ]
+    },
+    {
+      "id": "airgeddon-known-pins",
+      "name": "airgeddon known_pins.db",
+      "url": "https://github.com/v1s1t0r1sh3r3/airgeddon",
+      "license": "GPL-3.0",
+      "role": "primary_ingested",
+      "kinds": ["static_pins", "oui_pin_table"],
+      "status": "ingested",
+      "notes": "Tabla empírica OUI -> PINs por defecto; 536 entradas PINDB medidas el 2026-12-17. Se descarga solo a caché local (no se redistribuye en el repo por licencia GPL-3.0); revisar compatibilidad si se empaqueta el knowledge pack.",
+      "raw_files": [
+        {
+          "name": "known_pins.db",
+          "url": "https://raw.githubusercontent.com/v1s1t0r1sh3r3/airgeddon/master/known_pins.db"
+        },
+        {
+          "name": "LICENSE",
+          "url": "https://raw.githubusercontent.com/v1s1t0r1sh3r3/airgeddon/master/LICENSE"
+        }
+      ]
+    },
+    {
+      "id": "default-wps-pins",
+      "name": "Default-WPS-PINs (fulvius31)",
+      "url": "https://github.com/fulvius31/Default-WPS-PINs",
+      "license": "GPL-3.0",
+      "role": "primary_ingested",
+      "kinds": ["static_pins", "oui_pin_table"],
+      "status": "ingested",
+      "notes": "pins.csv con 3333 filas totales medidas el 2026-12-17; 3037 tienen PIN de 8 dígitos y OUI válido (579 OUIs) y el resto son tokens de algoritmo o entradas malformadas que el parser descarta. Se descarga solo a caché local (no se redistribuye en el repo por licencia GPL-3.0).",
+      "raw_files": [
+        {
+          "name": "pins.csv",
+          "url": "https://raw.githubusercontent.com/fulvius31/Default-WPS-PINs/main/pins.csv"
+        },
+        {
+          "name": "LICENSE",
+          "url": "https://raw.githubusercontent.com/fulvius31/Default-WPS-PINs/main/LICENSE"
+        }
+      ]
+    },
+    {
+      "id": "kcdtv-wpspin",
+      "name": "kcdtv/WPSPIN",
+      "url": "https://github.com/kcdtv/WPSPIN",
+      "license": "GPL-3.0",
+      "role": "secondary_pending",
+      "kinds": ["model_ssid_pin_table", "oui_model_map"],
+      "status": "pending_ingest",
+      "notes": "WPSPIN.sh contiene 52 bloques de fabricante, ~50 PINs y listas de modelos/SSID; BSSID.txt añade 544 líneas de modelos soportados. Descargado a caché; parser de tabla shell pendiente.",
+      "raw_files": [
+        {
+          "name": "WPSPIN.sh",
+          "url": "https://raw.githubusercontent.com/kcdtv/WPSPIN/master/WPSPIN.sh"
+        },
+        {
+          "name": "BSSID.txt",
+          "url": "https://raw.githubusercontent.com/kcdtv/WPSPIN/master/BSSID.txt"
+        },
+        {
+          "name": "LICENSE",
+          "url": "https://raw.githubusercontent.com/kcdtv/WPSPIN/master/LICENSE"
+        }
+      ]
+    },
+    {
+      "id": "kcdtv-nmk",
+      "name": "kcdtv/nmk (Livebox 2.1 / Livebox Next)",
+      "url": "https://github.com/kcdtv/nmk",
+      "license": "GPL-3.0",
+      "role": "reference",
+      "kinds": ["algorithm_reference", "arcadyan_livebox"],
+      "status": "reference_only",
+      "notes": "Herramienta de generación del PIN por defecto de Livebox 2.1 y Livebox Next (Arcadyan, Orange España). Referencia para validar el algoritmo Livebox."
+    },
+    {
+      "id": "kcdtv-hg532cpin",
+      "name": "kcdtv/HG532cPIN",
+      "url": "https://github.com/kcdtv/HG532cPIN",
+      "license": "GPL-3.0",
+      "role": "reference",
+      "kinds": ["algorithm_reference", "huawei_hg532c"],
+      "status": "reference_only",
+      "notes": "Generador específico para Huawei HG532c; referencia para futuros perfiles de modelo."
+    },
+    {
+      "id": "kcdtv-tdn",
+      "name": "kcdtv/tdn (TRENDnet TEW-818DRU / TEW-828DRU)",
+      "url": "https://github.com/kcdtv/tdn",
+      "license": "GPL-3.0",
+      "role": "reference",
+      "kinds": ["algorithm_reference", "trendnet"],
+      "status": "reference_only",
+      "notes": "Generador específico para dos modelos TRENDnet; referencia para futuros perfiles."
+    },
+    {
+      "id": "linkp2p-wps-pin",
+      "name": "linkp2p/WPS-PIN",
+      "url": "https://github.com/linkp2p/WPS-PIN",
+      "license": "GPL-3.0",
+      "role": "reference",
+      "kinds": ["model_bssid_pin_table"],
+      "status": "reference_only",
+      "notes": "Listas de fabricante/modelo/SSID/BSSID soportados y PIN por defecto; muchas entradas están cubiertas por el catálogo 3WiFi. Útil para contraste."
+    },
+    {
+      "id": "wifit3",
+      "name": "wifit3 WPS PIN database and generators",
+      "url": "https://github.com/derv82/wifit3",
+      "license": "GPL-2.0",
+      "role": "reference",
+      "kinds": ["algorithms", "static_pins", "oui_algos"],
+      "status": "reference_only",
+      "notes": "Implementación de referencia y base combinada generada desde airgeddon + Default-WPS-PINs; usada para contrastar vectores de prueba."
+    },
+    {
+      "id": "routerkeygenpc",
+      "name": "RouterKeygen PC",
+      "url": "https://github.com/routerkeygen/routerkeygenPC",
+      "license": "GPL-3.0",
+      "role": "reference",
+      "kinds": ["ssid_patterns", "router_families"],
+      "status": "reference_only",
+      "notes": "Generadores de claves WPA por SSID/MAC; no es fuente directa de PIN WPS, pero sus reglas de SSID y familias ayudan a la identificación de routers."
+    },
+    {
+      "id": "3wifi-online-db",
+      "name": "3WiFi online access point database",
+      "url": "https://3wifi.stascorp.com/",
+      "license": "Términos del servicio / sin licencia de redistribución verificada",
+      "role": "external",
+      "kinds": ["bssid_essid_psk_wpspin_db"],
+      "status": "external_not_bundled",
+      "notes": "Base comunitaria grande de BSSID -> ESSID/PSK/WPS PIN. No se descarga ni se incluye en el entrenamiento sin revisar acceso, términos y permiso; se deja catalogada como fuente externa."
+    },
+    {
+      "id": "pixiewps",
+      "name": "pixiewps",
+      "url": "https://github.com/wiire-a/pixiewps",
+      "license": "Ver LICENSE upstream",
+      "role": "reference",
+      "kinds": ["pixie_dust", "wps_protocol"],
+      "status": "reference_only",
+      "notes": "Ataque offline a partir de M1-M3; referencia para las acciones pixie_m1_m3, no para generar PINs por defecto."
+    },
+    {
+      "id": "reaver-wps-t6x",
+      "name": "reaver-wps-fork-t6x",
+      "url": "https://github.com/t6x/reaver-wps-fork-t6x",
+      "license": "Sin licencia SPDX detectada",
+      "role": "reference",
+      "kinds": ["wps_protocol", "m1_metadata"],
+      "status": "reference_only",
+      "notes": "Referencia de intercambio WPS y campos M1/M3; no se reutiliza código."
+    },
+    {
+      "id": "viehbock-2011",
+      "name": "Brute forcing Wi-Fi Protected Setup (Stefan Viehböck, 2011)",
+      "url": "https://www.cs.cmu.edu/~rdriley/330/papers/viehboeck_wps.pdf",
+      "license": "Publicación académica",
+      "role": "reference",
+      "kinds": ["paper", "wps_pin_halves"],
+      "status": "reference_only",
+      "notes": "Describe el checksum del PIN y la validación por mitades que reduce el espacio online a ~11000 intentos."
+    },
+    {
+      "id": "sec-consult-easybox",
+      "name": "Vodafone EasyBox Default WPS PIN Algorithm Weakness (SEC Consult, 2013)",
+      "url": "https://sec-consult.com/vulnerability-lab/advisory/vodafone-easybox-default-wps-pin-algorithm-weakness",
+      "license": "Publicación técnica",
+      "role": "reference",
+      "kinds": ["paper", "arcadyan_easybox"],
+      "status": "reference_only",
+      "notes": "Algoritmo PIN de EasyBox 802/803 derivado de MAC + serial; incluye PoC usado como oráculo de tests."
+    },
+    {
+      "id": "wifi-libre-livebox",
+      "name": "wifi-libre: algoritmo WPS Livebox Arcadyan (Orange-XXXX)",
+      "url": "https://wifi-libre.com/topic-869-todo-sobre-el-algoritmo-wps-livebox-arcadyan-orange-xxxx.html",
+      "license": "Foro público",
+      "role": "reference",
+      "kinds": ["research_thread", "arcadyan_livebox"],
+      "status": "reference_only",
+      "notes": "Investigación comunitaria del algoritmo de Livebox 2.1 / 2.2 con Arcadyan."
+    }
+  ]
+}
