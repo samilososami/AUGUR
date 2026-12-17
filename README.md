@@ -115,6 +115,12 @@ python3 -m unittest discover -s tests -v
 - `python3 scripts/scan_eval.py --scan data/cache/iw_scan.txt`: parsea un volcado real de
   `iw dev <iface> scan` (BSSID, SSID, frecuencia, señal, seguridad y campos de identidad WPS
   decodificados por iw) y muestra qué respondería AUGUR para cada AP sin tocar ningún router.
+- `python3 scripts/probe_m1.py --iface wlan1`: sonda activa **solo para entornos autorizados**.
+  Construye la lista de APs con WPS (iw scan + wash), usa `reaver` en una interfaz monitor
+  dedicada y corta en cuanto llega M1 (sin ataque de PIN ni fuerza bruta); decodifica los
+  atributos WSC (fabricante, modelo, número, serial, UUID-E, config methods, etc.) desde la
+  salida `-vvv`/pcap. Con `--eval-only` evalúa las observaciones antes/después de M1 con
+  baseline, tiny y `augur-max`.
 
 Resultados de la batería (seed 20261217): baseline y tiny 100/100 veredictos correctos y
 top-1 0,65 en los 60 positivos; `augur-max` 98/100 (se abstiene en 2 de 60 positivos) y top-1
@@ -126,6 +132,12 @@ coincide con el catálogo de prefijos/tablas. Los 8 APs sin IE WPS salen `not_pr
 (Livebox de Orange) tienen `management_defaults` por coincidencia de SSID/dispositivo. El
 scan real también confirma que las cabezas de marca/familia de `augur-max` aún no son fiables
 fuera del corpus sintético y no deben usarse como identificación de campo sin calibración.
+
+Sonda M1 real en el entorno autorizado (19 APs con WPS activo): **10 M1 recibidas** y 9 sin M1
+(señal débil, deauth/timeout, rate limiting o AP que no contesta al registrador externo).
+Ninguna identidad M1 coincide con prefijos o tablas del catálogo, así que AUGUR mantiene
+`insufficient_evidence` / `no_known_profile_match` y 0 candidatos en los 19; en los 10 con M1
+cambia la acción propuesta de `probe_wps_m1` a `pixie_m1_m3`.
 
 ## Contrato de salida (resumen)
 
