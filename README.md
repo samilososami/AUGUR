@@ -121,6 +121,9 @@ python3 -m unittest discover -s tests -v
   atributos WSC (fabricante, modelo, número, serial, UUID-E, config methods, etc.) desde la
   salida `-vvv`/pcap. Con `--eval-only` evalúa las observaciones antes/después de M1 con
   baseline, tiny y `augur-max`.
+- `python3 scripts/pixie_test.py`: prueba Pixie Dust M1-M3 (`bully -d` + `pixiewps`, claves
+  DH pequeñas) sobre los APs con M1 capturada, también solo en entornos autorizados; no
+  escribe la PSK en los resultados.
 
 Resultados de la batería (seed 20261217): baseline y tiny 100/100 veredictos correctos y
 top-1 0,65 en los 60 positivos; `augur-max` 98/100 (se abstiene en 2 de 60 positivos) y top-1
@@ -138,6 +141,12 @@ Sonda M1 real en el entorno autorizado (19 APs con WPS activo): **10 M1 recibida
 Ninguna identidad M1 coincide con prefijos o tablas del catálogo, así que AUGUR mantiene
 `insufficient_evidence` / `no_known_profile_match` y 0 candidatos en los 19; en los 10 con M1
 cambia la acción propuesta de `probe_wps_m1` a `pixie_m1_m3`.
+
+Prueba Pixie Dust M1-M3 sobre esos 10 APs (autorizados): **0 PIN recuperados**. 6 APs
+rechazan el M2D con claves DH pequeñas (`WPSFail` / fuera de secuencia), 1 está en WPS
+lockout y 3 no completan el intercambio M1-M3 (timeouts/deauth/no WPS IE en 5 GHz). La
+comprobación de sonda + abstención del contrato se comporta como se esperaba; la
+calibración del modelo con capturas reales es el siguiente paso.
 
 ## Contrato de salida (resumen)
 
