@@ -12,7 +12,7 @@ class PixieTestHelpers(unittest.TestCase):
         text = "WPA PSK: 'SuperSecret123'\nWPS pin: '12345670'"
         masked = mask_sensitive(text)
         self.assertNotIn("SuperSecret123", masked)
-        self.assertIn("WPA PSK: '***'", masked)
+        self.assertIn("WPA PSK: ***", masked)
 
     def test_classify_pin_found_and_m2_rejection(self):
         found = classify("[Pixie-Dust] PIN FOUND: 12345670\nWPA PSK: 'x'")
