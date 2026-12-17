@@ -17,9 +17,11 @@ import pty
 import re
 import select
 import signal
+import stat
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -47,6 +49,37 @@ DEFAULT_WASH = [
 DEFAULT_OUT = REPO_ROOT / "data" / "cache" / "m1_probe_results.json"
 DEFAULT_TINY = REPO_ROOT / "models" / "augur_tiny_v1.npz"
 DEFAULT_MAX = REPO_ROOT / "models" / "augur_max_v1.pt"
+MAC_RE = re.compile(r"^[0-9A-F]{2}(?::[0-9A-F]{2}){5}$")
+
+
+def prepare_pcap_dir(path: Path | None) -> Path:
+    if path is None:
+        directory = Path(tempfile.mkdtemp(prefix="m1_probe_"))
+        os.chmod(directory, 0o700)
+        return directory
+    directory = Path(path)
+    if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+        raise RuntimeError(f"directorio de capturas inseguro: {directory}")
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    st = os.lstat(directory)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        raise RuntimeError(f"el directorio de capturas debe pertenecer al usuario actual: {directory}")
+    os.chmod(directory, 0o700)
+    return directory
+
+
+def pcap_path_for(directory: Path, bssid: str) -> Path:
+    if not MAC_RE.fullmatch(bssid):
+        raise ValueError(f"BSSID inválido: {bssid!r}")
+    token = bssid.replace(":", "")
+    path = directory / f"{token}.pcap"
+    if path.is_symlink() or not path.resolve().is_relative_to(directory.resolve()):
+        raise ValueError(f"ruta de pcap insegura: {path}")
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        pass
+    return path
 
 CONFIG_METHOD_BITS = (
     (0x0001, "USB"), (0x0002, "Ethernet"), (0x0004, "Label"), (0x0008, "Display"),
@@ -176,10 +209,14 @@ def build_targets(
             except json.JSONDecodeError:
                 continue
             bssid = str(row.get("bssid") or "").upper()
-            if bssid:
+            if MAC_RE.fullmatch(bssid):
                 wash_by_bssid[bssid] = row
     for bssid, wash in wash_by_bssid.items():
-        channel = int(wash.get("channel") or 0) or None
+        try:
+            channel = int(wash.get("channel") or 0)
+        except (TypeError, ValueError):
+            channel = 0
+        channel = channel if 1 <= channel <= 200 else None
         freq = freq_for_channel(channel) if channel else None
         wps_wash = _wash_wps(wash)
         if bssid not in aps:
@@ -471,17 +508,19 @@ def probe_targets(
     pcap_dir: Path,
     only: set[str] | None,
 ) -> list[dict[str, Any]]:
-    pcap_dir.mkdir(parents=True, exist_ok=True)
+    pcap_dir = prepare_pcap_dir(pcap_dir)
     results: list[dict[str, Any]] = []
     for target in targets:
         if only and target["bssid"].upper() not in only:
             continue
         bssid = target["bssid"]
+        if not MAC_RE.fullmatch(bssid):
+            continue
         channel = target.get("channel")
         freq = target.get("freq_mhz")
         print(f"[{target['id']:02d}/{len(targets)}] {bssid} {target.get('ssid')} "
               f"ch={channel} freq={freq} sig={target.get('signal_dbm')}", flush=True)
-        if not channel:
+        if not channel or not isinstance(channel, int) or not 1 <= channel <= 200:
             results.append({
                 **{k: v for k, v in target.items() if not k.startswith("_")},
                 "probe": {"success": False, "error": "canal desconocido", "elapsed": 0.0, "output_tail": []},
@@ -490,9 +529,7 @@ def probe_targets(
             })
             print("  -> sin canal, omitido", flush=True)
             continue
-        pcap = pcap_dir / f"{bssid.replace(':', '')}.pcap"
-        if pcap.exists():
-            subprocess.run(["sudo", "-n", "rm", "-f", str(pcap)], check=False)
+        pcap = pcap_path_for(pcap_dir, bssid)
         ok, elapsed, output = run_reaver(
             iface, bssid, int(channel), int(freq or 0) >= 5000, pcap, timeout, pcap_dir,
         )
@@ -625,7 +662,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--wash-json", action="append", default=None)
     parser.add_argument("--out", default=str(DEFAULT_OUT))
     parser.add_argument("--timeout", type=float, default=20.0)
-    parser.add_argument("--pcap-dir", default="/tmp/m1_probe")
+    parser.add_argument("--pcap-dir", default=None,
+                        help="directorio de capturas (por defecto tempfile 0700 aleatorio)")
     parser.add_argument("--only", nargs="*", default=None)
     parser.add_argument("--eval-only", action="store_true")
     parser.add_argument("--models", default="baseline,tiny,max")
@@ -653,7 +691,8 @@ def main(argv: list[str] | None = None) -> int:
     targets = build_targets(Path(args.iw_scan), wash_paths)
     print(f"APs con WPS activo a sondear: {len(targets)}")
     only = {b.upper() for b in args.only} if args.only else None
-    records = probe_targets(args.iface, targets, args.timeout, Path(args.pcap_dir), only)
+    pcap_dir = prepare_pcap_dir(Path(args.pcap_dir) if args.pcap_dir else None)
+    records = probe_targets(args.iface, targets, args.timeout, pcap_dir, only)
     data = {
         "schema_version": 1,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
